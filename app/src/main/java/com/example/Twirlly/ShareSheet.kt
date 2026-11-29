@@ -37,7 +37,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Change this to the address where you host Twirlly. A post link looks like https://twirlly.app/v/123 */
-const val SHARE_BASE = "https://twirlly.app/v/"
+const val SHARE_BASE = "https://twirlly-75313.web.app/v/"
 
 private class ShareApp(val name: String, val pkg: String)
 
@@ -148,6 +148,7 @@ fun ShareSheet(v: Video, vm: AppViewModel, onDismiss: () -> Unit) {
     }
 
     val actions = ArrayList<Act>()
+    if (v.project != null) actions.add(Act(Icons.Default.Fullscreen, "Clear display") { ClearDisplay.on = true; onDismiss() })
     actions.add(Act(Icons.Default.Link, "Copy link") {
         (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Twirlly", link))
         toast("Link copied")
