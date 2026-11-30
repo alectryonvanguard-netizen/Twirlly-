@@ -14,14 +14,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install functions
-        working-directory: web
+      - name: Install functions (payments, link pages)
+        working-directory: functions
         run: npm install --no-audit --no-fund
       - name: Save the key
         env:
           KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: printf '%s' "$KEY" > "$RUNNER_TEMP/key.json"
-      - name: Deploy
+      - name: Deploy website, functions (payments), rules and storage
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/key.json
-        run: npx --yes firebase-tools@latest deploy --only hosting,functions,firestore:rules --project twirlly-75313 --non-interactive
+        run: npx --yes firebase-tools@latest deploy --only hosting,functions,firestore:rules,storage --project twirlly-75313 --non-interactive
