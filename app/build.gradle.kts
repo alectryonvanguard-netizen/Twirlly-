@@ -66,6 +66,9 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.3.4")
     implementation("androidx.camera:camera-view:1.3.4")
 
+    // LiveKit real-time audio/video. SDK release: https://github.com/livekit/client-sdk-android/releases/tag/v2.31.0
+    implementation("io.livekit:livekit-android:2.31.0")
+
     // Firebase: sign-in, private cloud data, protection against fake apps
     implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
     implementation("com.google.firebase:firebase-auth")
