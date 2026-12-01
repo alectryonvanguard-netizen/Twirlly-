@@ -14,14 +14,25 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install functions (payments, link pages)
+      - name: Check what is in the repo
+        id: what
+        run: |
+          ONLY="hosting"
+          if [ -f functions/package.json ] && [ -f functions/index.js ]; then ONLY="$ONLY,functions"; echo "has_functions=yes" >> "$GITHUB_OUTPUT"; fi
+          if [ -f firebase/firestore.rules ]; then ONLY="$ONLY,firestore:rules"; fi
+          # Storage is deployed only when the file firebase/use-storage.txt exists (create it after Storage is set up in Firebase)
+          if [ -f firebase/storage.rules ] && [ -f firebase/use-storage.txt ]; then ONLY="$ONLY,storage"; fi
+          echo "only=$ONLY" >> "$GITHUB_OUTPUT"
+          echo "Deploying: $ONLY"
+      - name: Install functions (payments and link pages)
+        if: steps.what.outputs.has_functions == 'yes'
         working-directory: functions
         run: npm install --no-audit --no-fund
       - name: Save the key
         env:
           KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: printf '%s' "$KEY" > "$RUNNER_TEMP/key.json"
-      - name: Deploy website, functions (payments), rules and storage
+      - name: Deploy
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/key.json
-        run: npx --yes firebase-tools@latest deploy --only hosting,functions,firestore:rules,storage --project twirlly-75313 --non-interactive
+        run: npx --yes firebase-tools@latest deploy --only "${{ steps.what.outputs.only }}" --project twirlly-75313 --non-interactive
