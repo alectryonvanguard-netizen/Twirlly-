@@ -65,6 +65,8 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.3.4")
     implementation("androidx.camera:camera-lifecycle:1.3.4")
     implementation("androidx.camera:camera-view:1.3.4")
+    implementation("androidx.glance:glance-appwidget:1.1.1")
+    implementation("androidx.datastore:datastore-preferences:1.1.1")
 
     // LiveKit real-time audio/video. SDK release: https://github.com/livekit/client-sdk-android/releases/tag/v2.31.0
     implementation("io.livekit:livekit-android:2.31.0")
