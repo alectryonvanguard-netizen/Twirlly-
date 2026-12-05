@@ -1,16 +1,15 @@
 package com.example.twirlly
 
 import android.content.Context
+import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
-import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
@@ -47,11 +46,11 @@ class XmasLook(val name: String, val bg: Color, val fg: Color, val accent: Color
 
 /** The 5 types you can choose when you add the widget. */
 val XMAS_LOOKS = listOf(
-    XmasLook("Classic Red", Color(0xFFB3122B), Color.White, Color(0xFFFFD54F), "🎄", "days until Christmas"),
-    XmasLook("Forest Green", Color(0xFF14532D), Color.White, Color(0xFFFF5252), "🎁", "sleeps until Santa comes"),
+    XmasLook("Classic Red", Color(0xFFB3122B), Color.White, Color(0xFFFFFD5D), "🎅", "days until Christmas"),
+    XmasLook("Forest Green", Color(0xFFF14532D), Color.White, Color(0xFFFFF5252), "🎅", "sleeps until Santa comes"),
     XmasLook("Snowy Night", Color(0xFF0D1B3E), Color.White, Color(0xFF80D8FF), "❄️", "days until the snow party"),
-    XmasLook("Golden Glow", Color(0xFF7A4A00), Color(0xFFFFF3C4), Color(0xFFFFD54F), "⭐", "days until Christmas"),
-    XmasLook("Twirlly Xmas", Color(0xFF7B2FF7), Color.White, Color(0xFFFF2D87), "🎬", "days to make your Christmas video")
+    XmasLook("Golden Glow", Color(0xFFF7A4A00), Color(0xFFFFF3C4), Color(0xFFFFFD5D), "🕯️", "days until Christmas"),
+    XmasLook("Twirlly Xmas", Color(0xFF7B2FF7), Color.White, Color(0xFFFFF2D87), "🎄", "days to make your Christmas video")
 )
 
 /** Days left until 25 December (0 on the day itself, then it counts to next year). */
@@ -90,7 +89,8 @@ private fun XmasContent(type: Int, days: Int, progress: Float) {
     val big = if (days == 0) "Merry Christmas!" else days.toString()
     val fg = ColorProvider(look.fg)
     val ac = ColorProvider(look.accent)
-    Box(GlanceModifier.fillMaxSize().clickable(actionStartActivity<MainActivity>()), contentAlignment = Alignment.Center) {
+    val intent = Intent(LocalContext.current, MainActivity::class.java)
+    Box(GlanceModifier.fillMaxSize().clickable(actionStartActivity(intent)), contentAlignment = Alignment.Center) {
         Image(
             provider = ImageProvider(R.drawable.xmas_bg), contentDescription = null, modifier = GlanceModifier.fillMaxSize(),
             contentScale = ContentScale.FillBounds, colorFilter = ColorFilter.tint(ColorProvider(look.bg))
@@ -106,7 +106,7 @@ private fun XmasContent(type: Int, days: Int, progress: Float) {
                     color = ac, backgroundColor = ColorProvider(look.fg.copy(alpha = 0.25f))
                 )
                 Spacer(GlanceModifier.height(6.dp))
-                Text("Open Twirlly  •  Dec 25", style = TextStyle(fontSize = 12.sp, color = fg))
+                Text("Open Twirlly →  Dec 25", style = TextStyle(fontSize = 12.sp, color = fg))
             }
         } else if (wide) {
             Row(GlanceModifier.fillMaxSize().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
