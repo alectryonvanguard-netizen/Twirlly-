@@ -1,225 +1,371 @@
-<div align="center">✨ TWIRLLY
+✨ TWIRLLY
 
 CREATE. EDIT. SHARE.
 
-Your creativity. Your content. Your community.
+<p align="center">
+  <img src="https://img.shields.io/badge/TWIRLLY-Creativity%20Without%20Limits-ff2d87?style=for-the-badge" />
+  <img src="https://img.shields.io/badge/ANDROID-NATIVE-3DDC84?style=for-the-badge&logo=android&logoColor=white" />
+  <img src="https://img.shields.io/badge/KOTLIN-POWERED-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" />
+</p><p align="center">
+  <strong>One creative space. Endless possibilities.</strong>
+</p><p align="center">
+  Discover new creators. Create original content. Edit your videos. Share your moments. Explore entertainment. Connect with a community.
+</p><p align="center">
+  <a href="https://twirlly-75313.web.app/"><strong>🌐 EXPLORE TWIRLLY WEBSITE</strong></a>
+  &nbsp; • &nbsp;
+  <a href="https://github.com/alectryonvanguard-netizen/Twirlly-/actions"><strong>⚙️ BUILD HISTORY</strong></a>
+  &nbsp; • &nbsp;
+  <a href="https://github.com/alectryonvanguard-netizen/Twirlly-"><strong>💻 SOURCE CODE</strong></a>
+</p>---
 
-A short-video and creative social platform bringing together content creation, entertainment, and social interaction.
+🌍 01. INTRODUCING TWIRLLY
 
-<br/>"Platform" (https://img.shields.io/badge/Platform-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white)
-"Language" (https://img.shields.io/badge/Language-Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
-"Backend" (https://img.shields.io/badge/Backend-Firebase-FFCA28?style=for-the-badge&logo=firebase&logoColor=black)
-"Website" (https://img.shields.io/badge/Website-Available-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white)
+Twirlly is a creative social entertainment platform designed to bring content creation, video discovery, entertainment and social interaction into one connected experience.
 
-<br/>An idea turned into an application, a website, and a growing platform.
+The idea behind Twirlly is simple:
 
-</div>---
+People should have a place where they can express creativity, discover interesting content, develop their own identity, share experiences and connect with others.
 
-🌍 About Twirlly
+Instead of treating video editing, social interaction and entertainment as completely separate experiences, Twirlly brings these experiences together under one platform.
 
-Twirlly is a social entertainment and content creation platform developed with the goal of bringing multiple creative experiences together.
+From its native Android application to its companion website and cloud infrastructure, Twirlly is being developed as an evolving digital ecosystem.
 
-It started with an idea: creating a place where people could share videos, discover creators, edit content, watch stories and drama episodes, and connect with others.
+✨ The Twirlly Experience
 
-That idea developed into an Android application supported by a companion website and Firebase infrastructure.
+Experience| Purpose
+🎥 CREATE| Make and prepare original content
+🎬 EDIT| Transform clips into creative videos
+🌎 DISCOVER| Explore videos and creators
+📱 SHARE| Publish and share experiences
+💬 CONNECT| Interact with the community
+🎭 WATCH| Explore dramas and entertainment
+🔴 LIVE| Develop real-time broadcasting experiences
 
-<div align="center">🎬 One platform. Multiple experiences.
+Twirlly is built around creativity, expression and connection.
 
-🎥 Create| 🌎 Discover| 💬 Connect
-Make and edit content| Explore videos and creators| Interact with others
+---
 
-</div>---
+🚀 02. THE PLATFORM
 
-🚀 Main Features
+Twirlly consists of several connected development areas.
 
-🎥 01 — Video Feed and Discovery
+📱 A. Native Android Application
 
-- For You and Following feeds.
-- Discover creators and content.
+A native Android experience built with Kotlin and Jetpack Compose.
+
+The application brings together content discovery, creator tools, profiles, entertainment, social interaction and account management.
+
+🌐 B. Companion Website
+
+A web-based experience that introduces Twirlly and provides selected account and social features.
+
+Website: https://twirlly-75313.web.app/
+
+☁️ C. Cloud Infrastructure
+
+Firebase provides the foundation for authentication, cloud data, hosting, security rules and server-side functions.
+
+⚙️ D. Automated Development
+
+GitHub Actions provides automated Android APK builds and website/backend deployment workflows.
+
+---
+
+🎥 03. CONTENT DISCOVERY & SOCIAL FEED
+
+Discover content and creators through a connected social experience.
+
+Core experiences include:
+
+- For You content feed.
+- Following feed.
+- Discover experience.
 - Video and image posts.
-- Likes and comments.
 - Creator profiles.
+- Likes and reactions.
+- Comments and social interaction.
 - Follow and unfollow functionality.
-- Navigation between posts and users.
-
-🎨 02 — Creator Studio
-
-A built-in editing experience designed to help creators prepare their content.
-
-Editing tools| Capabilities
-🎞️ Timeline| Multi-clip editing
-✂️ Clip controls| Trimming, speed, and volume
-🎵 Audio| Music and voice-over
-✍️ Text| Text, stickers, and emojis
-🌈 Visuals| Filters and visual effects
-🎬 Animation| Transitions and animations
-🎯 Precision| Keyframes and beat markers
-📁 Projects| Templates and drafts
-📤 Export| Export and publish content
-
-📱 03 — Stories
-
-Share temporary content with the Twirlly community.
-
-- Stories experience.
-- 24-hour story availability.
+- Post navigation.
 - Content sharing.
 
-🎭 04 — Drama and Episodes
+The goal is to create an environment where content discovery and social interaction work together.
 
-Twirlly includes an entertainment experience for drama series and episodes.
+---
+
+🎨 04. TWIRLLY CREATOR STUDIO
+
+Your creativity deserves more than basic editing tools.
+
+Twirlly includes a dedicated editing experience designed around creative freedom and content production.
+
+🎬 Editing Environment
+
+Tool| Creative capability
+🎞️ Timeline| Multi-track editing
+✂️ Clip editing| Trimming and clip controls
+⏩ Speed| Playback speed adjustments
+🔊 Volume| Audio level controls
+🎵 Music| Music and audio tracks
+🎙️ Voice-over| Voice recording features
+✍️ Text| Custom text overlays
+😀 Emojis| Emoji-based content
+🎨 Filters| Multiple visual filters
+✨ Effects| Visual enhancements
+🔀 Transitions| Scene transitions
+🎯 Keyframes| Animation and movement controls
+🎼 Beat markers| Music synchronization
+🧩 Templates| Reusable creative layouts
+📁 Drafts| Project and draft management
+📤 Export| Video export and publishing
+
+🌈 Creative Philosophy
+
+The Creator Studio is intended to provide a more complete creative environment within Twirlly.
+
+The ambition is to make video production, editing and publishing feel like connected parts of one experience.
+
+---
+
+📸 05. STORIES
+
+Moments do not always need to become permanent posts.
+
+Twirlly includes a Stories experience designed for temporary content sharing.
+
+Features include:
+
+- Story viewing.
+- Story publishing.
+- Temporary 24-hour content.
+- Story-related widgets.
+- Integration with the wider social experience.
+
+Share a moment. Let people experience it.
+
+---
+
+🎭 06. DRAMA & ENTERTAINMENT
+
+Twirlly also explores episodic entertainment.
+
+The Drama experience introduces a dedicated environment for drama content and episode-based viewing.
 
 - Drama viewing screens.
 - Multiple-episode support.
 - Episode navigation.
+- Entertainment-focused presentation.
 
-🔴 05 — LIVE
-
-The Android application includes a LIVE experience with:
-
-- Camera and microphone controls.
-- LIVE session timing.
-- Virtual gift-related features.
-- Camera adjustment controls.
-
-👤 06 — Profiles and Social Interaction
-
-- Profile pictures and banners.
-- Profile customization.
-- Follow and unfollow.
-- Verified-account display support.
-- Comments and reactions.
-- Blocked-account controls.
-- Account and privacy settings.
-
-💎 07 — Premium and Coins
-
-Twirlly includes Premium and coin-related functionality.
-
-- Premium features.
-- Coin-related functionality.
-- Google Play Billing integration.
-
-Purchases depend on the configured billing products and release environment.
-
-🛡️ 08 — Wellbeing and Account Controls
-
-- Kids Mode controls.
-- PIN-related controls.
-- Screen-time break reminders.
-- Bedtime settings.
-- Account management.
-- Logout and account deletion controls.
+The objective is to bring short-form social content and episodic entertainment into the same platform.
 
 ---
 
-🌐 The Twirlly Website
+🔴 07. LIVE EXPERIENCES
 
-<div align="center">More than an Android application.
+Real-time interaction is an important part of the Twirlly vision.
 
-The project also includes a companion website.
+The Android project includes a LIVE experience, LiveKit SDK integration and a Firebase-based server token service.
 
-</div>The website provides a web-based introduction to Twirlly and supports selected account and social experiences.
+LIVE Infrastructure
 
-Website capabilities include:
+- Camera and microphone integration.
+- LIVE session interface.
+- Host and viewer roles in the LiveKit token service.
+- Server-issued access tokens.
+- Room management.
+- Virtual gift-related application features.
 
-- 🔐 Account registration and sign-in.
-- ✉️ Email verification.
-- 🔵 Google sign-in.
-- 👤 User profiles.
-- 🔎 Username lookup.
-- 🎞️ Public post feeds.
-- ▶️ Individual post viewing.
-- ❤️ Likes and comments.
-- 🤝 Follow-related information.
-- 🔗 Post-sharing links.
+Technology: LiveKit + Firebase Cloud Functions.
 
-☁️ Website Hosting and Deployment
+The LiveKit backend and SDK components are present, with further integration into the main LIVE interface still under development.
 
-The website is deployed separately from the Android application using Firebase Hosting.
+---
 
-The repository includes an automated deployment workflow:
+👤 08. PROFILES & COMMUNITY
 
-"/.github/workflows/firebase.yml"
+Every creator should have a place to represent their identity.
 
-<details>
-<summary><b>⚙️ Deployment information</b></summary>Configuration| Value
-Hosting platform| Firebase Hosting
-Runtime| Node.js 22
-Deployment automation| GitHub Actions
-Firebase project| "twirlly-75313"
-Required GitHub secret| "FIREBASE_SERVICE_ACCOUNT"
+Twirlly includes profile and social functionality such as:
 
-The workflow is configured to deploy the website, Cloud Functions, and Firestore rules.
+- Profile pictures.
+- Profile banners.
+- Display names.
+- Unique usernames.
+- Creator profiles.
+- Follow relationships.
+- Verification display support.
+- Comments and reactions.
+- Account privacy controls.
+- Blocked-account management.
 
-Successful deployment requires the appropriate Firebase configuration and GitHub Actions secret.
+The platform is designed to connect content with the people who create it.
 
-</details>---
+---
 
-🧰 Technology Stack
+💎 09. PREMIUM & REWARDS
 
-<div align="center">Area| Technologies
-📱 Android| Kotlin, Jetpack Compose
-🔥 Backend| Firebase
+Twirlly includes premium and coin-related application functionality.
+
+The project incorporates Google Play Billing integration and wallet-related experiences.
+
+Premium ecosystem
+
+- Premium-related features.
+- Coin functionality.
+- Wallet information.
+- Rewards experience.
+- Billing integration.
+
+Actual purchasing availability depends on configured Google Play products and the release environment.
+
+---
+
+🛡️ 10. DIGITAL WELLBEING & ACCOUNT CONTROLS
+
+A social platform should also consider how people interact with it.
+
+Twirlly includes wellbeing and account-control functionality.
+
+- Kids Mode controls.
+- PIN-related settings.
+- Screen-time reminders.
+- Bedtime settings.
+- Privacy controls.
+- Account management.
+- Logout functionality.
+- Account deletion controls.
+
+The aim is to support a more controlled and thoughtful user experience.
+
+---
+
+🌐 11. THE TWIRLLY WEBSITE
+
+More than an application. A connected web experience.
+
+Website: https://twirlly-75313.web.app/
+
+The companion website is developed using HTML, CSS and JavaScript, with Firebase providing authentication and cloud data integration.
+
+Website capabilities
+
+Feature| Description
+🔐 Authentication| Account registration and sign-in
+✉️ Email verification| Email-based account verification
+🔵 Google| Google authentication
+👤 Profiles| Public user profiles
+🔎 Search| Username discovery
+🎞️ Posts| Public post feeds
+▶️ Viewing| Individual post pages
+❤️ Likes| Post interactions
+💬 Comments| Social conversations
+🤝 Following| Follow-related information
+🔗 Sharing| Shareable post links
+🎨 Appearance| Theme and accent customization
+
+📲 Web technology
+
+- HTML5.
+- CSS3.
+- JavaScript ES Modules.
+- Firebase Authentication.
+- Cloud Firestore.
+- Progressive Web App foundations.
+- Web App Manifest.
+- Service Worker.
+
+The website is hosted through Firebase Hosting.
+
+---
+
+☁️ 12. BACKEND & CLOUD ARCHITECTURE
+
+Twirlly uses Firebase as its cloud infrastructure.
+
+Firebase components
+
+Service| Responsibility
+🔥 Firebase Authentication| User authentication
+🗄️ Cloud Firestore| Cloud database
+☁️ Firebase Hosting| Website hosting
+⚙️ Cloud Functions| Server-side operations
+🛡️ Firestore Rules| Database access control
+📦 Firebase Storage| Media storage integration
+
+🔴 LiveKit infrastructure
+
+The repository also includes a server-side LiveKit token service.
+
+The service uses Firebase Cloud Functions and server-side credentials to issue access tokens for LIVE rooms.
+
+LiveKit credentials must remain in Firebase Secret Manager and must never be committed to the repository.
+
+See "LIVEKIT_SETUP.md" (LIVEKIT_SETUP.md) for configuration information.
+
+---
+
+🧰 13. TECHNOLOGY STACK
+
+Twirlly brings together several technologies across Android, web and cloud development.
+
+Development area| Technology
+📱 Android| Kotlin
+🎨 UI| Jetpack Compose
+🧩 Widgets| AndroidX Glance
+🎞️ Media playback| AndroidX Media3
+📷 Camera| CameraX
+🖼️ Image loading| Coil
+🔴 Real-time media| LiveKit
 🌐 Website| HTML, CSS, JavaScript
+🔥 Backend| Firebase
 🔐 Authentication| Firebase Authentication
 🗄️ Database| Cloud Firestore
-☁️ Hosting| Firebase Hosting
-⚙️ Server functions| Firebase Cloud Functions
+⚙️ Server functions| Node.js 22
 🛒 Payments| Google Play Billing
 🔨 Build system| Gradle
+☁️ Hosting| Firebase Hosting
 🤖 Automation| GitHub Actions
 
-</div>---
+---
 
-📋 Android Application Information
+🏗️ 14. PROJECT ARCHITECTURE
 
-Property| Configuration
-Application| Twirlly
-Application ID| "com.example.twirlly"
-Minimum SDK| 24
-Compile SDK| 35
-Target SDK| 35
-Version name| 3.0
-Version code| 5
-Java| 17
-
-<details>
-<summary><b>📦 Build the Android application</b></summary>1. Clone or download the repository.
-2. Open the project in Android Studio.
-3. Install Java 17 and the required Android SDK.
-4. Configure the required Firebase files and services.
-5. Allow Gradle to synchronize.
-6. Build the Android application.
-
-GitHub Actions APK Build
-
-The repository includes:
-
-"/.github/workflows/main.yml"
-
-The workflow builds a debug APK and uploads an artifact named:
-
-"Twirlly-debug-apk"
-
-You can access the generated artifact from a successful workflow run under the repository's Actions section.
-
-</details>---
-
-🗂️ Repository Structure
+The repository contains the different components that make up the Twirlly platform.
 
 Twirlly-/
 │
 ├── 📱 app/
-│   └── src/main/
-│       ├── java/com/example/twirlly/
-│       └── AndroidManifest.xml
+│   ├── build.gradle.kts
+│   └── src/
+│       └── main/
+│           ├── java/
+│           │   └── com/example/Twirlly/
+│           │       ├── MainActivity.kt
+│           │       ├── Studio.kt
+│           │       ├── StudioScreen.kt
+│           │       ├── LiveScreen.kt
+│           │       ├── ProfileScreens.kt
+│           │       ├── BrowseScreens.kt
+│           │       ├── Models.kt
+│           │       ├── Media.kt
+│           │       ├── StoriesWidget.kt
+│           │       ├── XmasWidget.kt
+│           │       └── ...
+│           │
+│           ├── res/
+│           └── AndroidManifest.xml
 │
 ├── 🌐 web/
 │   ├── index.html
 │   ├── app.js
-│   ├── package.json
-│   └── manifest.webmanifest
+│   ├── style.css
+│   ├── manifest.webmanifest
+│   ├── sw.js
+│   ├── robots.txt
+│   └── icons/
+│
+├── ☁️ functions/
+│   ├── index.js
+│   └── package.json
 │
 ├── 🔥 firebase/
 │   └── firestore.rules
@@ -229,43 +375,183 @@ Twirlly-/
 │       ├── main.yml
 │       └── firebase.yml
 │
+├── LIVEKIT_SETUP.md
+├── firebase.json
 ├── build.gradle.kts
 ├── settings.gradle.kts
+├── gradle.properties
 └── README.md
 
 ---
 
-🔄 Development and Future Growth
+⚙️ 15. BUILDING THE ANDROID APPLICATION
 
-Twirlly is an evolving project. Its application, website, and backend infrastructure can continue developing independently while supporting the wider platform.
+The Android application is developed as a native Kotlin project.
 
-Some features depend on Firebase configuration, server-side services, or external platform configuration. Availability may differ between development and production environments.
+Development requirements
+
+- Android Studio.
+- Java Development Kit 17.
+- Android SDK 35.
+- Gradle-compatible build environment.
+- Android device or emulator.
+
+Build locally
+
+Clone the repository:
+
+git clone https://github.com/alectryonvanguard-netizen/Twirlly-.git
+
+Enter the project:
+
+cd Twirlly-
+
+Build the debug APK:
+
+gradle assembleDebug
+
+The generated APK is located at:
+
+app/build/outputs/apk/debug/app-debug.apk
+
+🤖 Automated APK builds
+
+Twirlly includes a GitHub Actions workflow:
+
+.github/workflows/main.yml
+
+The workflow:
+
+1. Checks out the repository.
+2. Configures Java 17.
+3. Configures Gradle.
+4. Builds the Android application.
+5. Generates the signing report.
+6. Uploads the debug APK.
+
+Artifact name:
+
+Twirlly-debug-apk
+
+Visit the "GitHub Actions page" (https://github.com/alectryonvanguard-netizen/Twirlly-/actions) to view build history and download artifacts from successful runs.
 
 ---
 
-💡 The Vision Behind Twirlly
+☁️ 16. WEBSITE DEPLOYMENT
 
-Twirlly began as an idea to bring content creation and entertainment together in one platform.
+The website uses Firebase Hosting.
 
-The goal is to create an experience where people can:
+Deployment automation is configured in:
 
-- Create and edit their own content.
-- Discover videos and creators.
-- Share moments through stories.
-- Enjoy drama and episodic entertainment.
-- Connect with other users.
-- Participate in LIVE experiences.
+.github/workflows/firebase.yml
 
-What started as an idea has grown into an Android application, a companion website, and a connected backend project.
+Deployment requirements
 
-<div align="center">---
+- Firebase project configuration.
+- Firebase service account.
+- GitHub Actions secret named:
 
-✨ TWIRLLY
+FIREBASE_SERVICE_ACCOUNT
+
+Deployment process
+
+The workflow is configured to:
+
+1. Check out the repository.
+2. Configure Node.js 22.
+3. Detect available deployment components.
+4. Install Cloud Functions dependencies when required.
+5. Authenticate using the configured service account.
+6. Deploy the selected Firebase components.
+
+The Firebase project used by this repository is:
+
+twirlly-75313
+
+For security, private service credentials should only be stored in approved secret-management systems.
+
+---
+
+🧭 17. DEVELOPMENT ROADMAP
+
+Twirlly is an evolving project, with development spanning several connected areas.
+
+Area| Direction
+📱 Android| Continue native application development
+🎨 Creator Studio| Expand creative editing capabilities
+🎥 Social feed| Improve content discovery
+📸 Stories| Develop sharing experiences
+🎭 Drama| Expand episodic entertainment
+🔴 LIVE| Continue LiveKit integration
+🌐 Website| Improve web and social experiences
+☁️ Backend| Expand cloud functionality
+🛡️ Security| Strengthen account and data protection
+💎 Premium| Develop monetization functionality
+
+The roadmap is a development direction, not a claim that every planned feature is already production-ready.
+
+---
+
+🔐 18. SECURITY & RESPONSIBLE DEVELOPMENT
+
+Security is an important part of building a connected platform.
+
+Twirlly uses Firebase authentication, Firestore security rules and server-side functions.
+
+Development principles include:
+
+- Keep server credentials private.
+- Protect authenticated operations.
+- Use appropriate database security rules.
+- Avoid embedding private API secrets in Android code.
+- Validate server-side requests.
+- Keep development and production configurations separate.
+- Review third-party integrations before production release.
+
+---
+
+🌟 19. THE VISION
+
+Twirlly started with an idea: bringing creativity, entertainment and social interaction together.
+
+That idea has developed into a native Android application, a companion website, cloud infrastructure and an expanding collection of development components.
+
+The long-term vision is to build a connected platform where creativity is not restricted to one feature or one type of content.
+
+A place where people can create, explore, express themselves and connect.
+
+Not just a feed. Not just an editor. A creative ecosystem.
+
+---
+
+🤝 20. CONNECT WITH THE PROJECT
+
+Explore the development and follow the project's progress.
+
+Resource| Link
+🌐 Official website| https://twirlly-75313.web.app/
+💻 GitHub repository| https://github.com/alectryonvanguard-netizen/Twirlly-
+⚙️ GitHub Actions| https://github.com/alectryonvanguard-netizen/Twirlly-/actions
+📖 Documentation| "LIVEKIT_SETUP.md" (LIVEKIT_SETUP.md)
+
+Contributions, technical feedback and constructive ideas are welcome.
+
+---
+
+<p align="center">✨ TWIRLLY
 
 CREATE. EDIT. SHARE.
 
+Your creativity. Your content. Your community.
+
+🎬 Create something original.
+
+🌎 Discover something new.
+
+💬 Connect through creativity.
+
 Built from an idea. Developed into a platform.
 
-<sub>Thank you for visiting the Twirlly project.</sub>
+</p>---
 
-</div>
+<sub>Twirlly is an independently developed project currently undergoing active development. Feature availability depends on implementation, backend configuration and deployment environment.</sub>
