@@ -15,6 +15,7 @@ import androidx.glance.*
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.*
 import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.layout.*
 import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.text.FontWeight
@@ -48,7 +49,7 @@ private val DIM = ColorProvider(Color(0xFFB4B4C8))
 private val PINK = ColorProvider(Color(0xFFFF2D87))
 
 /** Reads the stories and posts the app saved on the phone. The widget never changes anything. */
-private fun decode(ctx: Context, url: String, isImage: Boolean, side: Int): Bitmap? {
+fun decode(ctx: Context, url: String, isImage: Boolean, side: Int): Bitmap? {
     if (url.isBlank()) return null
     val uri = if (url.startsWith("content:") || url.startsWith("file:")) Uri.parse(url) else Uri.fromFile(File(url))
     return try {
@@ -147,7 +148,11 @@ class StoriesWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val data = withContext(Dispatchers.IO) { loadData(context) }
-        provideContent { StoriesContent(currentState<Preferences>()[STORY_TYPE] ?: 0, data) }
+        val bg = resolveBackground(context, getAppWidgetState(context, PreferencesGlanceStateDefinition, id), 2)
+        provideContent {
+            val p = currentState<Preferences>()
+            StoriesContent(p[STORY_TYPE] ?: 0, p[W_THEME] ?: 5, p[W_RADIUS] ?: 2, p[W_ALPHA] ?: 100, bg, p[W_DIM] ?: 35, p[W_DECO] ?: false, data)
+        }
     }
 }
 
@@ -161,18 +166,17 @@ fun refreshStoriesWidget(ctx: Context) {
 }
 
 @Composable
-private fun StoriesContent(type: Int, d: StoryData) {
+private fun StoriesContent(type: Int, theme: Int, radius: Int, alpha: Int, bg: Bitmap?, dim: Int, deco: Boolean, d: StoryData) {
     val ctx = LocalContext.current
     val size = LocalSize.current
     val wide = size.width >= 220.dp
     val tall = size.height >= 200.dp
     val first = d.stories.firstOrNull()
     val sub = if (first == null) "Tap to add your story" else d.stories.size.toString() + " story" + (if (d.stories.size > 1) "s" else "") + " · " + d.hoursLeft + "h left"
-    val intent = android.content.Intent(ctx, MainActivity::class.java)
-    Box(GlanceModifier.fillMaxSize().clickable(actionStartActivity(intent)), contentAlignment = Alignment.Center) {
+    Box(GlanceModifier.fillMaxSize().clickable(actionStartActivity<MainActivity>()), contentAlignment = Alignment.Center) {
         Image(
-            provider = ImageProvider(R.drawable.xmas_bg), contentDescription = null, modifier = GlanceModifier.fillMaxSize(),
-            contentScale = ContentScale.FillBounds, colorFilter = ColorFilter.tint(ColorProvider(BG))
+            provider = ImageProvider(artBackground(ctx, size.width.value, size.height.value, theme, radius, alpha, bg, dim, deco)), contentDescription = null,
+            modifier = GlanceModifier.fillMaxSize(), contentScale = ContentScale.FillBounds
         )
         when (type) {
             0 -> { // story ring
@@ -222,7 +226,7 @@ private fun StoriesContent(type: Int, d: StoryData) {
                     Text(cap, style = TextStyle(color = DIM, fontSize = 13.sp), maxLines = 2)
                     Text("♥ $likes", style = TextStyle(color = PINK, fontSize = 13.sp))
                 } else Row(GlanceModifier.fillMaxSize().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    p.bmp?.let { Image(ImageProvider(it), null, GlanceModifier.size(if (wide) 90.dp else 64.dp).cornerRadius(16.dp), contentScale = ContentScale.Crop); Spacer(GlanceModifier.width(12.dp)) }
+                    p.bmp?.let { Image(ImageProvider(it), null, GlanceModifier.size(if (wide) 90.dp else 64.dp).cornerRadius(16.dp), contentScale = ContentScale.Crop); Spacer(GlanceModifier.width(10.dp)) }
                     Column {
                         Text(p.label, style = TextStyle(color = WHITE, fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
                         if (wide) Text(cap, style = TextStyle(color = DIM, fontSize = 12.sp), maxLines = 2)
@@ -239,3 +243,18 @@ private fun StoriesContent(type: Int, d: StoryData) {
     }
 }
 
+
+/** Your newest story from the last 24 hours as a picture (a video story gives its first frame), or null. */
+fun latestStoryPicture(ctx: Context, side: Int): Bitmap? {
+    val f = listOf("twirlly_state.json", "clipzy_state.json").map { File(ctx.filesDir, it) }.firstOrNull { it.exists() } ?: return null
+    return try {
+        val arr = JSONObject(f.readText()).getJSONArray("videos")
+        val now = System.currentTimeMillis()
+        var best: JSONObject? = null; var bt = 0L
+        for (i in 0 until arr.length()) {
+            val v = arr.getJSONObject(i)
+            if (v.optBoolean("story") && v.optBoolean("local")) { val t = v.optLong("t"); if (now - t < 86_400_000L && t >= bt) { best = v; bt = t } }
+        }
+        best?.let { decode(ctx, it.optString("url"), it.optBoolean("img"), side) }
+    } catch (e: Throwable) { null }
+}
