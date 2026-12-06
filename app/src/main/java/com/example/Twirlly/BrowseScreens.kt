@@ -201,7 +201,7 @@ private fun EventRow(e: ActivityEvent, videos: List<Video>, onOpen: (List<Long>,
 }
 
 @Composable
-fun InboxScreen(vm: AppViewModel, onOpen: (List<Long>, Int) -> Unit) {
+fun OldInboxScreen(vm: AppViewModel, onOpen: (List<Long>, Int) -> Unit) {
     val events by vm.events.collectAsState()
     val videos by vm.videos.collectAsState()
     var folder by remember { mutableStateOf(false) }
