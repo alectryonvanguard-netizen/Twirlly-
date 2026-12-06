@@ -22,7 +22,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
+import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.appwidget.updateAll
 import kotlinx.coroutines.launch
 
@@ -37,6 +39,21 @@ class StoriesConfigActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 val scope = rememberCoroutineScope()
                 var chosen by remember { mutableIntStateOf(0) }
+                var theme by remember { mutableIntStateOf(5) }
+                var alpha by remember { mutableIntStateOf(100) }
+                var radius by remember { mutableIntStateOf(2) }
+                var bgSource by remember { mutableIntStateOf(2) }
+                var photoPath by remember { mutableStateOf("") }
+                var dim by remember { mutableIntStateOf(35) }
+                var deco by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    try {
+                        val gid = GlanceAppWidgetManager(this@StoriesConfigActivity).getGlanceIdBy(id)
+                        val p = getAppWidgetState(this@StoriesConfigActivity, PreferencesGlanceStateDefinition, gid)
+                        chosen = p[STORY_TYPE] ?: 0; theme = p[W_THEME] ?: 5; alpha = p[W_ALPHA] ?: 100; radius = p[W_RADIUS] ?: 2
+                        bgSource = p[W_BG] ?: 2; photoPath = p[W_PHOTO] ?: ""; dim = p[W_DIM] ?: 35; deco = p[W_DECO] ?: false
+                    } catch (_: Throwable) {}
+                }
                 Column(Modifier.fillMaxSize().background(Color(0xFF0A0A0F)).statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
                     Text("Stories widget", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                     Text("Choose a type. Resize it on your home screen: small, medium or large.", color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
@@ -54,12 +71,13 @@ class StoriesConfigActivity : ComponentActivity() {
                                 RadioButton(selected = chosen == i, onClick = { chosen = i })
                             }
                         }
+                        BackgroundPicker(this@StoriesConfigActivity, id, bgSource, { bgSource = it }, photoPath, { photoPath = it }, dim, { dim = it }, deco, { deco = it }, theme, { theme = it }, alpha, { alpha = it }, radius, { radius = it })
                     }
                     Button(
                         onClick = {
                             scope.launch {
                                 val gid = GlanceAppWidgetManager(this@StoriesConfigActivity).getGlanceIdBy(id)
-                                updateAppWidgetState(this@StoriesConfigActivity, gid) { it[STORY_TYPE] = chosen }
+                                updateAppWidgetState(this@StoriesConfigActivity, gid) { it[STORY_TYPE] = chosen; it[W_THEME] = theme; it[W_ALPHA] = alpha; it[W_RADIUS] = radius; it[W_BG] = bgSource; it[W_PHOTO] = photoPath; it[W_DIM] = dim; it[W_DECO] = deco }
                                 StoriesWidget().updateAll(this@StoriesConfigActivity)
                                 setResult(Activity.RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
                                 finish()
