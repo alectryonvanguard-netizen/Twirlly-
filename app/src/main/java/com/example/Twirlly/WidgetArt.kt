@@ -78,7 +78,7 @@ fun artBackground(ctx: Context, wDp: Float, hDp: Float, themeIdx: Int, radiusIdx
         val dw = photo.width * s; val dh = photo.height * s
         p.alpha = (a * 255).toInt()
         c.drawBitmap(photo, null, RectF((w - dw) / 2f, (h - dh) / 2f, (w + dw) / 2f, (h + dh) / 2f), p)
-        p.color = Color.BLACK; p.alpha = (dim.coerceIn(0, 80) / 100f * 255 * a).toInt()
+        p.color = android.graphics.Color.BLACK; p.alpha = (dim.coerceIn(0, 80) / 100f * 255 * a).toInt()
         c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
     } else {
         p.shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), t.c1, t.c2, Shader.TileMode.CLAMP)
@@ -88,14 +88,14 @@ fun artBackground(ctx: Context, wDp: Float, hDp: Float, themeIdx: Int, radiusIdx
     }
     val rnd = java.util.Random(themeIdx * 31L + 7)
     fun dot(x: Float, y: Float, rad: Float, col: Int, al: Int) { p.style = Paint.Style.FILL; p.color = col; p.alpha = (al * a).toInt(); c.drawCircle(x, y, rad, p) }
-    fun plus(x: Float, y: Float, s: Float, al: Int) { p.style = Paint.Style.STROKE; p.strokeWidth = d * 1.4f; p.color = Color.WHITE; p.alpha = (al * a).toInt(); c.drawLine(x - s, y, x + s, y, p); c.drawLine(x, y - s, x, y + s, p) }
+    fun plus(x: Float, y: Float, s: Float, al: Int) { p.style = Paint.Style.STROKE; p.strokeWidth = d * 1.4f; p.color = android.graphics.Color.WHITE; p.alpha = (al * a).toInt(); c.drawLine(x - s, y, x + s, y, p); c.drawLine(x, y - s, x, y + s, p) }
     when (if (photo != null && !deco) 0 else t.deco) {
         1 -> { // snow
-            repeat(50) { dot(rnd.nextFloat() * w, rnd.nextFloat() * h, (0.6f + rnd.nextFloat() * 1.8f) * d, Color.WHITE, 120 + rnd.nextInt(110)) }
-            repeat(6) { dot(rnd.nextFloat() * w, rnd.nextFloat() * h, (6f + rnd.nextFloat() * 10f) * d, Color.WHITE, 28) }
+            repeat(50) { dot(rnd.nextFloat() * w, rnd.nextFloat() * h, (0.6f + rnd.nextFloat() * 1.8f) * d, android.graphics.Color.WHITE, 120 + rnd.nextInt(110)) }
+            repeat(6) { dot(rnd.nextFloat() * w, rnd.nextFloat() * h, (6f + rnd.nextFloat() * 10f) * d, android.graphics.Color.WHITE, 28) }
         }
         2 -> { // stars
-            repeat(34) { dot(rnd.nextFloat() * w, rnd.nextFloat() * h, (0.5f + rnd.nextFloat() * 1.2f) * d, Color.WHITE, 110 + rnd.nextInt(140)) }
+            repeat(34) { dot(rnd.nextFloat() * w, rnd.nextFloat() * h, (0.5f + rnd.nextFloat() * 1.2f) * d, android.graphics.Color.WHITE, 110 + rnd.nextInt(140)) }
             repeat(5) { plus(rnd.nextFloat() * w, rnd.nextFloat() * h, (3f + rnd.nextFloat() * 3f) * d, 230) }
         }
         3 -> { // string of lights
@@ -109,12 +109,12 @@ fun artBackground(ctx: Context, wDp: Float, hDp: Float, themeIdx: Int, radiusIdx
             while (x < w) { dot(x, 17f * d, 9f * d, cols[k % 4], 70); dot(x, 17f * d, 4f * d, cols[k % 4], 255); x += 36f * d; k++ }
         }
         4 -> { // candy stripes
-            p.style = Paint.Style.STROKE; p.strokeWidth = 14f * d; p.color = Color.WHITE; p.alpha = (26 * a).toInt()
+            p.style = Paint.Style.STROKE; p.strokeWidth = 14f * d; p.color = android.graphics.Color.WHITE; p.alpha = (26 * a).toInt()
             var s = -h.toFloat()
             while (s < w) { c.drawLine(s, h.toFloat(), s + h, 0f, p); s += 40f * d }
         }
         5 -> { // sparkles and soft glow
-            repeat(7) { dot(rnd.nextFloat() * w, rnd.nextFloat() * h, (10f + rnd.nextFloat() * 22f) * d, Color.WHITE, 24) }
+            repeat(7) { dot(rnd.nextFloat() * w, rnd.nextFloat() * h, (10f + rnd.nextFloat() * 22f) * d, android.graphics.Color.WHITE, 24) }
             repeat(9) { plus(rnd.nextFloat() * w, rnd.nextFloat() * h, (2.5f + rnd.nextFloat() * 4f) * d, 200) }
         }
     }
@@ -144,7 +144,6 @@ fun StylePicker(theme: Int, onTheme: (Int) -> Unit, alpha: Int, onAlpha: (Int) -
         }
     }
 }
-
 
 /** Copies the chosen gallery photo into the app (shrunk to 1080 px) so the widget can always read it. */
 fun savePhoto(ctx: Context, uri: Uri, widgetId: Int): String? {
@@ -209,7 +208,7 @@ fun BackgroundPicker(
                 }
             }
         }
-        if (source == 2) Text("Your newest story (last 24 hours) shows under the widget. If you have none, the theme shows.", color = Color(0xFFB4B4C8), fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+        if (source == 2) Text("Your newest story (last 24 hours) shows under the widget. If you have none, the theme shows.", color = Color(0xFFB4B4C8), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
         if (source != 0) {
             Text("Darken the picture", color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp))
             Slider(value = dim.toFloat(), onValueChange = { onDim(it.toInt()) }, valueRange = 0f..80f)
