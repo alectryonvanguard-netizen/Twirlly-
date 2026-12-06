@@ -1,6 +1,12 @@
 package com.example.twirlly
 
 import android.Manifest
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.material.icons.filled.Palette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -79,6 +85,10 @@ import kotlinx.coroutines.launch
 object InboxRead {
     private fun p(ctx: Context) = ctx.getSharedPreferences("twirlly_inbox", Context.MODE_PRIVATE)
     fun ids(ctx: Context): Set<String> = HashSet(p(ctx).getStringSet("read", emptySet()) ?: emptySet())
+    fun addKey(ctx: Context, key: String) {
+        val cur = ArrayList(ids(ctx)); cur.add(key)
+        p(ctx).edit().putStringSet("read", cur.distinct().takeLast(500).toSet()).apply()
+    }
     fun add(ctx: Context, ids: Collection<Long>) {
         val cur = ArrayList(ids(ctx)); ids.forEach { cur.add(it.toString()) }
         p(ctx).edit().putStringSet("read", cur.distinct().takeLast(500).toSet()).apply()
@@ -107,11 +117,17 @@ fun InboxScreen(vm: AppViewModel, onOpen: (List<Long>, Int) -> Unit) {
     val visited = remember { mutableSetOf<Int>() }
     val eventsNow by rememberUpdatedState(events)
     val me = Cloud.uid() ?: ""
+    val notice by RemoteContent.notice.collectAsState()
+    val noticeNow by rememberUpdatedState(notice)
+    LaunchedEffect(Unit) { RemoteContent.load(ctx); RemoteContent.refresh(ctx) }
     LaunchedEffect(me) { if (me.isNotEmpty()) CloudChat.start() }
     LaunchedEffect(tab) { visited.add(tab) }
     // what you looked at is marked as read when you leave
     DisposableEffect(Unit) {
-        onDispose { InboxRead.add(ctx, eventsNow.filter { (if (it.sys) 2 else 1) in visited }.map { it.id }) }
+        onDispose {
+            InboxRead.add(ctx, eventsNow.filter { (if (it.sys) 2 else 1) in visited }.map { it.id })
+            if (2 in visited) noticeNow?.let { InboxRead.addKey(ctx, "notice_" + it.id) }
+        }
     }
     BackHandler(enabled = chat != null) { chat = null }
 
@@ -119,7 +135,8 @@ fun InboxScreen(vm: AppViewModel, onOpen: (List<Long>, Int) -> Unit) {
     val system = events.filter { it.sys }
     val msgUnread = chats.count { it.lastFrom != me && it.lastAt > it.myRead }
     val actUnread = activity.count { it.id.toString() !in readIds }
-    val sysUnread = system.count { it.id.toString() !in readIds }
+    val noticeUnread = notice != null && ("notice_" + notice!!.id) !in readIds
+    val sysUnread = system.count { it.id.toString() !in readIds } + (if (noticeUnread) 1 else 0)
 
     val openChat = chat
     if (openChat != null) { ChatView(openChat, vm, onBack = { chat = null }, onOpen = onOpen); return }
@@ -131,7 +148,7 @@ fun InboxScreen(vm: AppViewModel, onOpen: (List<Long>, Int) -> Unit) {
                 when (tab) {
                     0 -> chats.filter { it.lastFrom != me && it.lastAt > it.myRead }.forEach { CloudChat.markRead(it.id) }
                     1 -> { InboxRead.add(ctx, activity.map { it.id }); readIds = InboxRead.ids(ctx) }
-                    else -> { InboxRead.add(ctx, system.map { it.id }); readIds = InboxRead.ids(ctx) }
+                    else -> { InboxRead.add(ctx, system.map { it.id }); notice?.let { InboxRead.addKey(ctx, "notice_" + it.id) }; readIds = InboxRead.ids(ctx) }
                 }
             }) { Text("Mark all read") }
         }
@@ -178,6 +195,7 @@ fun InboxScreen(vm: AppViewModel, onOpen: (List<Long>, Int) -> Unit) {
             }
             else -> {
                 val list = if (tab == 1) activity else system
+                if (tab == 2) notice?.let { n -> NoticeCard(n, noticeUnread) { InboxRead.addKey(ctx, "notice_" + n.id); readIds = InboxRead.ids(ctx) } }
                 if (list.isEmpty()) Text(if (tab == 1) "Likes, comments and new followers show here." else "Messages from Twirlly show here.", color = Color.Gray, modifier = Modifier.padding(24.dp))
                 LazyColumn(Modifier.weight(1f)) {
                     items(list, key = { it.id }) { e ->
@@ -226,16 +244,16 @@ private fun InboxTab(label: String, unread: Int, on: Boolean, modifier: Modifier
     }
 }
 
-class StickerPack(val name: String, val premium: Boolean, val items: List<String>)
+private class ChatStickerPack(val name: String, val premium: Boolean, val items: List<String>)
 
 /** Stickers for chats. The first two packs are free, the others need Premium. They move by themselves. */
-private val STICKER_PACKS = listOf(
-    StickerPack("Classic", false, listOf("😂", "❤️", "🔥", "👍", "😍", "🥳", "😭", "🙌", "💯", "😎", "🤩", "👏")),
-    StickerPack("Party", false, listOf("🎉", "🎂", "🍾", "🎈", "🪩", "💃", "🕺", "🎁", "🥂", "🎊", "🍕", "🚀")),
-    StickerPack("Christmas", true, listOf("🎄", "🎅", "🤶", "🦌", "☃️", "❄️", "🔔", "⛄", "🕯️", "🍪", "🌟", "🧦")),
-    StickerPack("Neon", true, listOf("⚡", "💎", "🌈", "🪐", "🔮", "💫", "🌙", "🧿", "💜", "💙", "🩷", "🫧")),
-    StickerPack("Cute", true, listOf("🐱", "🐶", "🦊", "🐼", "🐰", "🐻", "🦄", "🐸", "🐥", "🐙", "🍓", "🧸")),
-    StickerPack("Spooky", true, listOf("👻", "🎃", "🦇", "💀", "🕷️", "🧛", "🧟", "🕸️", "🌕", "🪦", "🍬", "🧙"))
+private val CHAT_STICKER_PACKS = listOf(
+    ChatStickerPack("Classic", false, listOf("😂", "❤️", "🔥", "👍", "😍", "🥳", "😭", "🙌", "💯", "😎", "🤩", "👏")),
+    ChatStickerPack("Party", false, listOf("🎉", "🎂", "🍾", "🎈", "🪩", "💃", "🕺", "🎁", "🥂", "🎊", "🍕", "🚀")),
+    ChatStickerPack("Christmas", true, listOf("🎄", "🎅", "🤶", "🦌", "☃️", "❄️", "🔔", "⛄", "🕯️", "🍪", "🌟", "🧦")),
+    ChatStickerPack("Neon", true, listOf("⚡", "💎", "🌈", "🪐", "🔮", "💫", "🌙", "🧿", "💜", "💙", "🩷", "🫧")),
+    ChatStickerPack("Cute", true, listOf("🐱", "🐶", "🦊", "🐼", "🐰", "🐻", "🦄", "🐸", "🐥", "🐙", "🍓", "🧸")),
+    ChatStickerPack("Spooky", true, listOf("👻", "🎃", "🦇", "💀", "🕷️", "🧛", "🧟", "🕸️", "🌕", "🪦", "🍬", "🧙"))
 )
 private val REACTIONS = listOf("❤️", "😂", "👍", "😮", "😢", "🔥")
 
@@ -310,9 +328,29 @@ private fun ChatView(chat: CloudChat.Chat, vm: AppViewModel, onBack: () -> Unit,
     var recStart by remember { mutableLongStateOf(0L) }
     var recMs by remember { mutableLongStateOf(0L) }
     val listState = rememberLazyListState()
+    val sharedUrl = allChats.firstOrNull { it.id == chat.id }?.themeUrl ?: chat.themeUrl
+    var themeBmp by remember { mutableStateOf<Bitmap?>(null) }
+    var themed by remember { mutableStateOf<ChatColors?>(null) }
+    var themeEpoch by remember { mutableIntStateOf(0) }
+    var themeMenu by remember { mutableStateOf(false) }
+    var themeShare by remember { mutableStateOf(true) }
+    val defaultText = MaterialTheme.colorScheme.onBackground
+    val cc = themed ?: ChatColors.default(defaultText)
+    LaunchedEffect(chat.id, sharedUrl, themeEpoch) {
+        val b = ChatTheme.picture(ctx, chat.id, sharedUrl)
+        themeBmp = b
+        themed = if (b != null) withContext(Dispatchers.Default) { chatColorsFrom(b) } else null
+    }
+    val pickTheme = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u ->
+        if (u != null) scope.launch {
+            val ok = ChatTheme.set(ctx, chat.id, u, themeShare)
+            if (!ok && themeShare) Toast.makeText(ctx, "Saved on your phone. To share it, send a message first and try again.", Toast.LENGTH_LONG).show()
+            themeEpoch++
+        }
+    }
     val gifLoader = remember { ImageLoader.Builder(ctx).components { if (Build.VERSION.SDK_INT >= 28) add(ImageDecoderDecoder.Factory()) else add(GifDecoder.Factory()) }.build() }
     val otherRead = allChats.firstOrNull { it.id == chat.id }?.otherRead ?: chat.otherRead
-    val gifTab = STICKER_PACKS.size
+    val gifTab = CHAT_STICKER_PACKS.size
     fun toast(t: String) = Toast.makeText(ctx, t, Toast.LENGTH_SHORT).show()
     suspend fun deliver(kind: String, text: String = "", media: String? = null, thumb: String? = null, sticker: String? = null, name: String? = null, size: Long = 0L, dur: Long = 0L) {
         val ok = CloudChat.send(chat.otherUid, chat.otherName, profile.name, text, null, kind, media, thumb, sticker, name, size, dur)
@@ -388,17 +426,28 @@ private fun ChatView(chat: CloudChat.Chat, vm: AppViewModel, onBack: () -> Unit,
             if (msgs.last().from != me) CloudChat.markRead(chat.id)
         }
     }
+    Box(Modifier.fillMaxSize()) {
+    themeBmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop); Box(Modifier.fillMaxSize().background(cc.scrim)) }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = cc.text) }
             Avatar(av, chat.otherName, 38.dp)
-            Text("  @" + chat.otherName, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("  @" + chat.otherName, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = cc.text, modifier = Modifier.weight(1f))
+            Box {
+                IconButton(onClick = { themeMenu = true }) { Icon(Icons.Default.Palette, "Chat theme", tint = cc.text) }
+                DropdownMenu(expanded = themeMenu, onDismissRequest = { themeMenu = false }) {
+                    DropdownMenuItem(text = { Text("🖼  Photo theme for both of us") }, onClick = { themeMenu = false; themeShare = true; pickTheme.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
+                    DropdownMenuItem(text = { Text("📱  Photo only on my phone") }, onClick = { themeMenu = false; themeShare = false; pickTheme.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
+                    DropdownMenuItem(text = { Text("Remove theme on my phone") }, onClick = { themeMenu = false; ChatTheme.hide(ctx, chat.id); themeEpoch++ })
+                    if (sharedUrl != null) DropdownMenuItem(text = { Text("Remove shared theme for both") }, onClick = { themeMenu = false; scope.launch { ChatTheme.removeShared(chat.id); ChatTheme.hide(ctx, chat.id); themeEpoch++ } })
+                }
+            }
         }
-        if (msgs.isEmpty()) Text("🔒 Messages are encrypted on their way and stored securely. They are not end-to-end encrypted.", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
+        if (msgs.isEmpty()) Text("🔒 Messages are encrypted on their way and stored securely. They are not end-to-end encrypted.", color = cc.sub, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
         LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(msgs, key = { it.id }) { m ->
                 val mine = m.from == me
-                val fg = if (mine) Color.White else MaterialTheme.colorScheme.onBackground
+                val fg = if (mine) cc.mineText else cc.text
                 val media = m.kind == "photo" || m.kind == "video" || m.kind == "gif"
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
                     if (m.kind == "sticker" && m.sticker != null) {
@@ -406,7 +455,7 @@ private fun ChatView(chat: CloudChat.Chat, vm: AppViewModel, onBack: () -> Unit,
                         Box(Modifier.combinedClickable(onClick = {}, onLongClick = { menu = m })) { AnimatedEmoji(p.getOrElse(1) { "✨" }, p.getOrNull(2)?.toIntOrNull() ?: 0, 96.dp) }
                     } else Column(
                         Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(18.dp))
-                            .then(if (mine) Modifier.background(BRAND) else Modifier.background(Color(0x33888888)))
+                            .then(if (mine) Modifier.background(cc.mine) else Modifier.background(cc.other))
                             .combinedClickable(
                                 onClick = {
                                     when {
@@ -448,8 +497,8 @@ private fun ChatView(chat: CloudChat.Chat, vm: AppViewModel, onBack: () -> Unit,
                         }
                     }
                     Row {
-                        Text(ago(m.at), fontSize = 10.sp, color = Color.Gray)
-                        if (mine) Text("  " + (if (otherRead >= m.at) "✓✓" else "✓"), fontSize = 10.sp, color = if (otherRead >= m.at) Color(0xFF4FC3F7) else Color.Gray)
+                        Text(ago(m.at), fontSize = 10.sp, color = cc.sub)
+                        if (mine) Text("  " + (if (otherRead >= m.at) "✓✓" else "✓"), fontSize = 10.sp, color = if (otherRead >= m.at) Color(0xFF4FC3F7) else cc.sub)
                     }
                 }
             }
@@ -457,15 +506,15 @@ private fun ChatView(chat: CloudChat.Chat, vm: AppViewModel, onBack: () -> Unit,
         if (up >= 0f) LinearProgressIndicator(progress = { up }, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp), color = Color(0xFFFF2D87))
         if (panel == 1) Column(Modifier.fillMaxWidth().height(260.dp)) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                STICKER_PACKS.forEachIndexed { i, p -> FilterChip(selected = pack == i, onClick = { pack = i }, label = { Text(p.name + (if (p.premium) " ⭐" else "")) }) }
+                CHAT_STICKER_PACKS.forEachIndexed { i, p -> FilterChip(selected = pack == i, onClick = { pack = i }, label = { Text(p.name + (if (p.premium) " ⭐" else "")) }) }
                 FilterChip(selected = pack == gifTab, onClick = { pack = gifTab }, label = { Text("GIFs") })
                 FilterChip(selected = pack == gifTab + 1, onClick = { pack = gifTab + 1 }, label = { Text("Emoji") })
             }
             when {
                 pack < gifTab -> LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    gridItems(STICKER_PACKS[pack].items.withIndex().toList()) { (i, e) ->
+                    gridItems(CHAT_STICKER_PACKS[pack].items.withIndex().toList()) { (i, e) ->
                         Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0x22888888)).clickable {
-                            if (STICKER_PACKS[pack].premium && !settings.premium) toast("This pack is for Premium members. Get Premium in Settings.")
+                            if (CHAT_STICKER_PACKS[pack].premium && !settings.premium) toast("This pack is for Premium members. Get Premium in Settings.")
                             else { panel = 0; scope.launch { deliver("sticker", sticker = "anim:$e:$i") } }
                         }.padding(6.dp), contentAlignment = Alignment.Center) { AnimatedEmoji(e, i, 52.dp) }
                     }
@@ -497,13 +546,17 @@ private fun ChatView(chat: CloudChat.Chat, vm: AppViewModel, onBack: () -> Unit,
                 }
             }
             IconButton(onClick = { panel = if (panel == 1) 0 else 1 }) { Icon(Icons.Default.EmojiEmotions, "Stickers") }
-            OutlinedTextField(text, { text = it.take(1000) }, Modifier.weight(1f), placeholder = { Text("Message...") }, shape = RoundedCornerShape(24.dp), maxLines = 4)
+            OutlinedTextField(
+                text, { text = it.take(1000) }, Modifier.weight(1f), placeholder = { Text("Message...", color = cc.sub) }, shape = RoundedCornerShape(24.dp), maxLines = 4,
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = cc.text, unfocusedTextColor = cc.text, focusedContainerColor = cc.input, unfocusedContainerColor = cc.input)
+            )
             if (text.isBlank()) IconButton(enabled = up < 0f, onClick = { record() }) { Icon(Icons.Default.Mic, "Voice message") }
             else IconButton(onClick = {
                 val t = text.trim(); text = ""
                 scope.launch { deliver("text", t) }
             }) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = Color(0xFFFF2D87)) }
         }
+    }
     }
     menu?.let { m ->
         AlertDialog(
