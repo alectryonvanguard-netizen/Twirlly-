@@ -78,6 +78,7 @@ html,body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent;-webk
 .icn{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
 #nav a.item span{line-height:1}
 .mlogo{display:none;align-items:center;gap:8px;font-size:19px}
+.lite{font-size:10px;font-weight:800;background:var(--grad);color:#fff;padding:2px 7px;border-radius:50px;margin-left:6px;vertical-align:middle}
 .coin{font-size:13px;color:var(--dim)}
 .rtabs{display:none}
 .skel .sk{background:linear-gradient(90deg,var(--card) 25%,var(--card2) 50%,var(--card) 75%);background-size:200% 100%;animation:sh 1.2s infinite;border-radius:16px}
@@ -123,13 +124,14 @@ html,body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent;-webk
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { getFirestore, collection, doc, getDoc, getDocs, query, where, orderBy, limit, startAt, endAt, documentId, writeBatch, increment, serverTimestamp, getCountFromServer } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { getFirestore, collection, doc, getDoc, getDocs, query, where, orderBy, limit, startAt, endAt, documentId, writeBatch, increment, serverTimestamp, getCountFromServer, setDoc, deleteDoc, updateDoc } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { getStorage, ref as sref, uploadBytesResumable, getDownloadURL, listAll, deleteObject } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 
 const app = initializeApp({
   apiKey: "AIzaSyDqcXzTCIvf2Y03ZQe9B7LKkewebpNgis4", authDomain: "twirlly-75313.firebaseapp.com", projectId: "twirlly-75313",
   storageBucket: "twirlly-75313.firebasestorage.app", messagingSenderId: "417317261167", appId: "1:417317261167:web:146aceecd212a90dde629a"
 });
-const auth = getAuth(app), db = getFirestore(app);
+const auth = getAuth(app), db = getFirestore(app), storage = getStorage(app);
 
 // ---- your app: change these when the app is on Google Play ----
 const PKG = "com.example.twirlly";
@@ -204,22 +206,23 @@ const IC = {
   lib: '<rect x="3" y="3" width="7" height="18" rx="1.5"/><rect x="14" y="3" width="7" height="12" rx="1.5"/>',
   trophy: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  plus: '<rect x="4" y="4" width="16" height="16" rx="5"/><path d="M12 8v8M8 12h8"/>',
   sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>'
 };
 const ic = (k) => `<svg class="icn" viewBox="0 0 24 24">${IC[k]}</svg>`;
 // [path, label, icon, shown on the phone bar]
-const NAV = [["/", "Home", "home", 1], ["/discover", "Discover", "search", 1], ["/following", "Following", "users", 1], ["/library", "Library", "lib", 1], ["/rewards", "Rewards", "trophy", 0], ["/settings", "Settings", "sliders", 0]];
+const NAV = [["/", "Home", "home", 1], ["/discover", "Discover", "search", 1], ["/create", "Create", "plus", 1], ["/following", "Following", "users", 0], ["/library", "Library", "lib", 1], ["/rewards", "Rewards", "trophy", 0], ["/settings", "Settings", "sliders", 0]];
 function renderChrome() {
   const path = location.pathname;
   document.body.classList.toggle("immersive", path === "/" || path === "/following");
   const prof = me
     ? `<a class="item ${path.startsWith("/u/") ? "on" : ""}" href="/u/${esc(myProfile?.username || "")}" data-link>${ic("user")}<span>Profile</span></a>`
     : `<a class="item" href="#" id="navin">${ic("user")}<span>Sign in</span></a>`;
-  $("#nav").innerHTML = `<a href="/" data-link class="logo"><span class="mark">▶</span>Twali</a>` +
+  $("#nav").innerHTML = `<a href="/" data-link class="logo"><span class="mark">▶</span>Twali<span class="lite">LITE</span></a>` +
     NAV.map(([p, n, i, m]) => `<a class="item ${path === p ? "on" : ""} ${m ? "" : "dsk"}" href="${p}" data-link>${ic(i)}<span>${n}</span></a>`).join("") + prof +
     `<span class="sp"></span>` + (isIOS ? "" : `<a class="item dsk" href="${appLink("/")}">${ic("home")}<span>Get the app</span></a>`);
   $("#navin")?.addEventListener("click", (e) => { e.preventDefault(); authModal(); });
-  $("#top").innerHTML = `<a href="/" data-link class="mlogo"><span class="mark">▶</span><b>Twali</b></a><div class="search"><input id="q" placeholder="Search people" autocomplete="off"><div id="res" class="results" hidden></div></div><span style="flex:1"></span>
+  $("#top").innerHTML = `<a href="/" data-link class="mlogo"><span class="mark">▶</span><b>Twali</b><span class="lite">LITE</span></a><div class="search"><input id="q" placeholder="Search people" autocomplete="off"><div id="res" class="results" hidden></div></div><span style="flex:1"></span>
     ${me ? `<a class="coin" href="/settings" data-link>🪙 ${wallet.coins}${wallet.premium ? " ⭐" : ""}</a>${avatar(myProfile?.avatarUrl, myProfile?.username)}` : `<button class="btn small" id="in">Sign in</button>`}`;
   $("#in")?.addEventListener("click", authModal);
   let timer;
@@ -551,10 +554,18 @@ async function postPage(id) {
   view.innerHTML = `<div class="post"><div style="height:min(76dvh,720px);aspect-ratio:9/16;max-width:100%;margin:auto"><div class="st" id="stage"></div></div><div>
     <div class="row"><a href="/u/${esc(p.username)}" data-link class="row">${avatar("", p.username)}<b>@${esc(p.username)}</b></a><span class="dim">${esc(p.seriesTitle ? "· " + p.seriesTitle + " ep " + (p.episodeNo || 1) : "")}</span></div>
     <p>${linkify(p.caption || "")}</p><p class="dim">♫ ${esc(p.music || "Original sound")}</p>
-    <div class="row"><button class="btn ghost small" id="like">❤ <span id="lc">${p.likesCount || 0}</span></button><button class="btn ghost small" id="cm">💬 ${p.commentsCount || 0}</button><button class="btn ghost small" id="share">Copy link</button>${isIOS ? "" : `<a class="btn small" href="${appLink("/v/" + id)}">Open in the app</a>`}</div>
+    <div class="row"><button class="btn ghost small" id="like">❤ <span id="lc">${p.likesCount || 0}</span></button><button class="btn ghost small" id="cm">💬 ${p.commentsCount || 0}</button><button class="btn ghost small" id="share">Copy link</button>${me && p.uid === me.uid ? `<button class="btn ghost small" id="del">Delete post</button>` : ""}${isIOS ? "" : `<a class="btn small" href="${appLink("/v/" + id)}">Open in the app</a>`}</div>
     <p class="dim" style="font-size:13px">${isIOS ? "Creating videos and LIVE are in the Android app for now." : "Create, edit and go LIVE in the Twirlly app."}</p></div></div>`;
   player = mountPlayer($("#stage"), ps(p));
   $("#share").onclick = () => { navigator.clipboard?.writeText(location.href); $("#share").textContent = "Copied"; };
+  $("#del")?.addEventListener("click", async () => {
+    if (!confirm("Delete this post for good?")) return;
+    try {
+      await deleteDoc(doc(db, "posts", id));
+      try { const l = await listAll(sref(storage, `users/${me.uid}/media`)); await Promise.all(l.items.filter((i) => i.name.startsWith(id + "_")).map((i) => deleteObject(i))); } catch (e) {}
+      history.pushState({}, "", "/u/" + myProfile.username); route();
+    } catch (e) { alert("Could not delete. Try again."); }
+  });
   if (!canRead()) { $("#like").onclick = $("#cm").onclick = authModal; return; }
   $("#cm").onclick = () => openComments(id, p.uid);
   const likeRef = doc(db, "posts", id, "likes", me.uid); let liked = (await getDoc(likeRef)).exists();
@@ -577,7 +588,7 @@ async function settingsPage() {
       <input class="tx" id="dn" placeholder="Name" maxlength="40" value="${esc(myProfile?.displayName || "")}">
       <input class="tx" id="un" placeholder="username" maxlength="24" value="${esc(myProfile?.username || "")}">
       <textarea class="tx" id="bi" placeholder="Bio" maxlength="200" rows="3">${esc(myProfile?.bio || "")}</textarea>
-      <div id="pm" class="err"></div><p class="dim" style="font-size:12px">Name and username can change once every 7 days. Pictures are changed in the app.</p><button class="btn small" id="ps">Save profile</button><div style="height:10px"></div></div>
+      <div class="row" style="margin:6px 0"><label class="btn ghost small">Change photo<input type="file" id="avf" accept="image/*" hidden></label><label class="btn ghost small">Change banner<input type="file" id="bnf" accept="image/*" hidden></label></div><div id="pm" class="err"></div><p class="dim" style="font-size:12px">Name and username can change once every 7 days.</p><button class="btn small" id="ps">Save profile</button><div style="height:10px"></div></div>
     <div class="set"><h3>Your account</h3>
       <div class="line"><span>Email</span><span class="dim">${esc(me.email || "")}</span></div>
       <div class="line"><span>Coins</span><span>🪙 ${wallet.coins} <small class="dim">buy in the app</small></span></div>
@@ -590,13 +601,24 @@ async function settingsPage() {
       <div class="line"><span>Push notifications</span><span class="dim">${st.notif ? "On" : "Off"}</span></div>
       <div class="line"><span>Private account</span><span class="dim">${A.profile?.private ? "Yes" : "No"}</span></div>
       <p class="dim" style="font-size:12px">Change these in the Twirlly app.</p>` : `<p class="dim">Open the app once while signed in.</p>`}</div>
-    <div class="set"><h3>More</h3><div class="line"><a href="/privacy" data-link>Privacy policy</a></div><div class="line"><a href="/terms" data-link>Terms of service</a></div><div class="line"><a href="/delete-account" data-link>Delete my account</a></div><div class="line"><a href="/support" data-link>Support</a></div>
+    <div class="set"><h3>More</h3>${ADMINS.includes((me.email || "").toLowerCase()) ? `<div class="line"><a href="/admin" data-link>Twirlly updates (admin)</a></div>` : ""}<div class="line"><a href="/privacy" data-link>Privacy policy</a></div><div class="line"><a href="/terms" data-link>Terms of service</a></div><div class="line"><a href="/delete-account" data-link>Delete my account</a></div><div class="line"><a href="/support" data-link>Support</a></div>
       <div class="line"><button class="btn ghost small" id="so">Sign out</button></div></div></div>`;
   $("#th").value = S.theme;
   $("#th").onchange = (e) => { S.theme = e.target.value; store.set("theme", S.theme); applyLook(); };
   view.querySelectorAll("[data-ac]").forEach((b) => (b.onclick = () => { const i = Number(b.dataset.ac); if (i >= 2 && !wallet.premium) return; S.accent = i; store.set("accent", i); applyLook(); settingsPage(); }));
   $("#ap").onclick = () => { S.autoplay = !S.autoplay; store.set("autoplay", S.autoplay); $("#ap").classList.toggle("on", S.autoplay); };
   $("#so").onclick = () => signOut(auth);
+  const pic = (inputId, file, w, hh) => $(inputId).addEventListener("change", async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    $("#pm").className = "dim"; $("#pm").textContent = "Uploading...";
+    try {
+      const blob = await resizeImage(f, w, hh);
+      const url = await uploadTo(blob, `users/${me.uid}/profile/${file}.jpg`, "image/jpeg", () => {});
+      await updateDoc(doc(db, "users", me.uid), { [file === "avatar" ? "avatarUrl" : "bannerUrl"]: url + "&v=" + Date.now(), updatedAt: serverTimestamp() });
+      await boot(me, true);
+    } catch (err) { $("#pm").className = "err"; $("#pm").textContent = "Could not upload the picture."; }
+  });
+  pic("#avf", "avatar", 512, 512); pic("#bnf", "banner", 1600, 600);
   $("#ps").onclick = async () => {
     const dn = $("#dn").value.trim(), un = $("#un").value.trim().toLowerCase(), bi = $("#bi").value.trim(), old = myProfile, wk = 7 * 864e5;
     const cool = (f) => old?.[f]?.toDate && Date.now() - old[f].toDate().getTime() < wk;
@@ -612,6 +634,130 @@ async function settingsPage() {
       b.update(doc(db, "users", me.uid), data); await b.commit();
       $("#pm").className = "ok"; $("#pm").textContent = "Saved."; await boot(me, true);
     } catch (e) { $("#pm").className = "err"; $("#pm").textContent = "Could not save. Try again later."; }
+  };
+}
+
+// ---------------- Lite: create a post ----------------
+function uploadTo(blob, path, type, onp) {
+  return new Promise((res, rej) => {
+    const t = uploadBytesResumable(sref(storage, path), blob, { contentType: type });
+    t.on("state_changed", (s) => onp(s.bytesTransferred / s.totalBytes), rej, async () => res(await getDownloadURL(t.snapshot.ref)));
+  });
+}
+const loadImg = (src) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+async function resizeImage(file, w, h) {
+  const u = URL.createObjectURL(file), i = await loadImg(u);
+  const s = Math.max(w / i.width, h / i.height), c = document.createElement("canvas"); c.width = w; c.height = h;
+  const g = c.getContext("2d"); g.drawImage(i, (w - i.width * s) / 2, (h - i.height * s) / 2, i.width * s, i.height * s);
+  URL.revokeObjectURL(u);
+  return new Promise((r) => c.toBlob(r, "image/jpeg", 0.86));
+}
+function videoMeta(file) {
+  return new Promise((res, rej) => { const u = URL.createObjectURL(file), v = document.createElement("video"); v.preload = "metadata"; v.muted = true; v.playsInline = true;
+    v.onloadedmetadata = () => { res({ w: v.videoWidth, h: v.videoHeight, dur: v.duration }); URL.revokeObjectURL(u); }; v.onerror = () => rej(new Error("video")); v.src = u; });
+}
+async function coverOf(file, isVideo) {
+  const u = URL.createObjectURL(file); let el, w, h;
+  if (isVideo) {
+    el = document.createElement("video"); el.muted = true; el.playsInline = true; el.src = u;
+    await new Promise((r, j) => { el.onloadeddata = r; el.onerror = j; });
+    el.currentTime = Math.min(0.5, (el.duration || 1) / 2); await new Promise((r) => (el.onseeked = r)); w = el.videoWidth; h = el.videoHeight;
+  } else { el = await loadImg(u); w = el.width; h = el.height; }
+  const s = Math.min(1, 480 / Math.min(w, h)), c = document.createElement("canvas"); c.width = Math.round(w * s); c.height = Math.round(h * s);
+  c.getContext("2d").drawImage(el, 0, 0, c.width, c.height); URL.revokeObjectURL(u);
+  return new Promise((r) => c.toBlob(r, "image/jpeg", 0.82));
+}
+const ADMINS = ["samsangacom249@gmail.com"];
+async function adminPage() {
+  if (!canRead()) return needSign("Admin");
+  if (!ADMINS.includes((me.email || "").toLowerCase())) { view.innerHTML = `<div class="hero"><h1>Not allowed</h1><p>This page is only for the Twirlly owner.</p></div>`; return; }
+  let cfg = {}; try { const d = await getDoc(doc(db, "config", "notices")); cfg = d.exists() ? d.data() : {}; } catch (e) {}
+  const SLOTS = [["sleep", "Time to sleep screen"], ["break", "Time for a break screen"], ["notice", "Notice (inside every inbox, and as a pop-up)"]];
+  view.innerHTML = `<div class="pad" style="max-width:680px"><h2 style="margin-top:0">Twirlly updates <span class="lite">ADMIN</span></h2>
+    <p class="dim">Users see this inside the app without installing an update. Photo up to 5 MB, or a video up to 60 seconds and 40 MB.</p>` +
+    SLOTS.map(([k, n]) => { const c = cfg[k] || {}; return `<div class="set" data-slot="${k}"><h3>${n}</h3>
+      <p class="dim">${c.url ? `Now: ${esc(c.type || "image")} · ${c.active === false ? "OFF" : "ON"} · <a href="${safeUrl(c.url)}" target="_blank" rel="noopener">preview</a>` : "Nothing set yet"}</p>
+      <input type="file" accept="image/*,video/*" class="f">
+      ${k === "notice" ? `<input class="tx t" placeholder="Title" maxlength="60" value="${esc(c.title || "")}"><textarea class="tx x" placeholder="Message" maxlength="300" rows="2">${esc(c.text || "")}</textarea><input class="tx l" placeholder="Link (https://...) optional" value="${esc(c.link || "")}">` : ""}
+      <div class="row" style="margin:6px 0"><span class="dim">Stop showing on</span><input type="date" class="u"></div>
+      <div class="err m"></div><div class="row"><button class="btn small pub">Publish</button><button class="btn ghost small off">Turn off</button></div></div>`; }).join("") + `</div>`;
+  view.querySelectorAll("[data-slot]").forEach((box) => {
+    const k = box.dataset.slot, msg = (t, ok) => { const m = box.querySelector(".m"); m.className = (ok ? "ok" : "err") + " m"; m.textContent = t; };
+    box.querySelector(".off").onclick = async () => { try { await setDoc(doc(db, "config", "notices"), { [k]: { active: false } }, { merge: true }); msg("Turned off.", true); } catch (e) { msg("Not allowed."); } };
+    box.querySelector(".pub").onclick = async () => {
+      const f = box.querySelector(".f").files[0], old = cfg[k] || {};
+      try {
+        let type = old.type || "image", url = old.url || "";
+        if (f) {
+          const isVid = f.type.startsWith("video/");
+          if (isVid) { const m = await videoMeta(f); if (m.dur > 61) return msg("Videos can be up to 60 seconds."); if (f.size > 40e6) return msg("Video is bigger than 40 MB."); }
+          else if (f.size > 5e6) return msg("Photo is bigger than 5 MB.");
+          type = isVid ? "video" : "image"; msg("Uploading...", true);
+          url = await uploadTo(f, `admin/${k}_${Date.now()}.${(f.name.split(".").pop() || "bin").toLowerCase()}`, f.type, () => {});
+        }
+        if (!url) return msg("Choose a photo or video first.");
+        const until = box.querySelector(".u").value ? new Date(box.querySelector(".u").value + "T23:59:59").getTime() : 0;
+        const data = { id: String(Date.now()), type, url, active: true, until };
+        if (k === "notice") { data.title = box.querySelector(".t").value.trim(); data.text = box.querySelector(".x").value.trim(); data.link = box.querySelector(".l").value.trim(); }
+        await setDoc(doc(db, "config", "notices"), { [k]: data }, { merge: true });
+        msg("Published. Users get it the next time they open the app.", true);
+      } catch (e) { msg("Could not publish. Check that Storage is on and you are signed in as the owner."); }
+    };
+  });
+}
+const LITE_FILTERS = ["Normal", "B&W", "Warm", "Cool", "Vivid", "Fade", "Sepia", "Noir", "Vintage", "Rose", "Cyber", "Sunset", "Mint", "Drama", "Retro", "Sky", "Peach", "Mono blue"];
+async function createPage() {
+  if (!canRead()) return needSign("Create a post");
+  if (!myProfile) return onboardModal();
+  let files = [], isVideo = false, filter = 0, color = "#ffffff", pos = 0.5;
+  view.innerHTML = `<div class="pad" style="max-width:640px"><h2 style="margin-top:0">Create <span class="lite">LITE</span></h2>
+    <p class="dim">Post a video (up to 60 seconds) or up to 5 photos. Going LIVE and the full editor are in the Android app.</p>
+    <label class="btn" style="cursor:pointer">Choose video or photos<input id="file" type="file" accept="video/*,image/*" multiple hidden></label>
+    <div id="msg" class="err" style="margin-top:8px"></div>
+    <div id="opts" hidden><div id="pvw" style="position:relative;margin:14px 0;max-width:300px;border-radius:16px;overflow:hidden;background:#000"></div>
+      <h3 style="margin:10px 0 6px">Filter</h3><div class="row" id="flt">${LITE_FILTERS.map((n, i) => `<button class="btn small ${i ? "ghost" : ""}" data-f="${i}">${n}</button>`).join("")}</div>
+      <h3 style="margin:14px 0 6px">Text on top</h3><input class="tx" id="tt" placeholder="Text on the video (optional)" maxlength="60">
+      <div class="row"><span class="dim">Colour</span><input type="color" id="tc" value="#ffffff"><span class="dim">Place</span><select class="tx" id="tp" style="width:auto;margin:0"><option value="0.15">Top</option><option value="0.5" selected>Middle</option><option value="0.85">Bottom</option></select></div>
+      <h3 style="margin:14px 0 6px">Caption</h3><textarea class="tx" id="cp" placeholder="Write a caption... #hashtags" maxlength="600" rows="3"></textarea>
+      <input class="tx" id="mu" placeholder="Music name (optional)" maxlength="60">
+      <div id="pg" style="height:8px;background:var(--card2);border-radius:9px;margin:10px 0;display:none"><div id="pb" style="height:8px;width:0;background:var(--grad);border-radius:9px"></div></div>
+      <div id="cm2" class="err"></div><button class="btn" id="go">Post</button></div></div>`;
+  const paint = () => {
+    const f = FILTERS[filter] || "", box = $("#pvw");
+    box.innerHTML = files.length ? (isVideo ? `<video src="${URL.createObjectURL(files[0])}" muted loop autoplay playsinline style="width:100%;display:block;filter:${f}"></video>` : `<div style="display:flex;overflow:auto">${files.map((x) => `<img src="${URL.createObjectURL(x)}" style="height:240px;filter:${f}">`).join("")}</div>`) : "";
+    const t = $("#tt").value.trim(); if (t) box.insertAdjacentHTML("beforeend", `<div style="position:absolute;left:50%;top:${pos * 100}%;transform:translate(-50%,-50%);color:${color};font-weight:800;font-size:22px;text-shadow:0 0 8px #000;white-space:nowrap;pointer-events:none">${esc(t)}</div>`);
+  };
+  $("#file").onchange = async (e) => {
+    const all = [...e.target.files]; $("#msg").textContent = "";
+    if (!all.length) return;
+    const vids = all.filter((f) => f.type.startsWith("video/")), imgs = all.filter((f) => f.type.startsWith("image/"));
+    if (vids.length && imgs.length) return ($("#msg").textContent = "Choose one video, or photos. Not both.");
+    if (vids.length > 1) return ($("#msg").textContent = "Choose one video.");
+    if (imgs.length > 5) return ($("#msg").textContent = "Up to 5 photos.");
+    const pick = vids.length ? vids : imgs;
+    if (pick.some((f) => f.size > 190 * 1024 * 1024)) return ($("#msg").textContent = "That file is too big (max 190 MB).");
+    if (vids.length) { try { const m = await videoMeta(vids[0]); if (m.dur > 61) return ($("#msg").textContent = "Videos can be up to 60 seconds."); } catch (err) { return ($("#msg").textContent = "This video format is not supported by your browser."); } }
+    files = pick; isVideo = vids.length > 0; $("#opts").hidden = false; paint();
+  };
+  $("#flt").onclick = (e) => { const b = e.target.closest("[data-f]"); if (!b) return; filter = Number(b.dataset.f); $("#flt").querySelectorAll("button").forEach((x) => x.classList.toggle("ghost", x !== b)); paint(); };
+  $("#tt").oninput = paint; $("#tc").oninput = (e) => { color = e.target.value; paint(); }; $("#tp").onchange = (e) => { pos = Number(e.target.value); paint(); };
+  $("#go").onclick = async () => {
+    const pid = doc(collection(db, "posts")).id, uid = me.uid, textStr = $("#tt").value.trim();
+    $("#go").disabled = true; $("#pg").style.display = "block"; $("#cm2").textContent = "";
+    const prog = (p) => ($("#pb").style.width = Math.round(p * 100) + "%");
+    try {
+      const clips = []; let total = files.length + 1, done = 0, ms = 0;
+      for (let i = 0; i < files.length; i++) {
+        const f = files[i], meta = isVideo ? await videoMeta(f) : await loadImg(URL.createObjectURL(f)).then((im) => ({ w: im.width, h: im.height, dur: 3 }));
+        const url = await uploadTo(f, `users/${uid}/media/${pid}_${i + 1}`, f.type || (isVideo ? "video/mp4" : "image/jpeg"), (p) => prog((done + p) / total)); done++;
+        const len = Math.round(meta.dur * 1000); ms += len;
+        clips.push({ path: url, video: isVideo, in: 0, out: len, speed: 1, vol: 1, filter, br: 0, ct: 1, sat: 1, w: meta.w, h: meta.h });
+      }
+      const cb = await coverOf(files[0], isVideo), cover = cb ? await uploadTo(cb, `users/${uid}/media/${pid}_cover.jpg`, "image/jpeg", () => {}) : "";
+      const layers = textStr ? [{ text: textStr, emoji: false, color: (0xff000000 | parseInt(color.slice(1), 16)) | 0, size: 0.08, font: 0, bold: true, bg: false, st: 1, start: 0, end: ms, tr: { x: 0.5, y: pos, s: 1, r: 0 } }] : [];
+      await setDoc(doc(db, "posts", pid), { uid, username: myProfile.username, caption: $("#cp").value.trim(), music: $("#mu").value.trim() || "Original sound", project: JSON.stringify({ clips, layers, audios: [] }), cover, likesCount: 0, commentsCount: 0, createdAt: serverTimestamp(), episodeNo: 1 });
+      history.pushState({}, "", "/v/" + pid); route();
+    } catch (err) { $("#go").disabled = false; $("#cm2").textContent = "Could not post. Check your connection and that Storage is turned on, then try again."; }
   };
 }
 
@@ -642,6 +788,8 @@ function route() {
   if (p0 === "discover") return discoverPage();
   if (p0 === "library") return libraryPage();
   if (p0 === "rewards") return rewardsPage();
+  if (p0 === "create") return createPage();
+  if (p0 === "admin") return adminPage();
   if (p0 === "settings") return settingsPage();
   if (LEGAL[p0]) return legalPage(p0);
   return homePage(false);
