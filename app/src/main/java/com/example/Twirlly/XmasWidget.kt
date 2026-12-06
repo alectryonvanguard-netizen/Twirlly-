@@ -1,6 +1,7 @@
 package com.example.twirlly
 
 import android.content.Context
+import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
@@ -77,8 +78,9 @@ private fun XmasContent(p: Preferences, bg: android.graphics.Bitmap?) {
     val label = when { days == 0 -> "Have a lovely day"; days < 0 -> "days ago"; else -> title }
     val progress = (1f - days / (if (custom) 30f else 24f)).coerceIn(0f, 1f)
     val bigSize = if (days == 0) 26f else 40f
+    val openApp = actionStartActivity(Intent(ctx, MainActivity::class.java))
 
-    Box(GlanceModifier.fillMaxSize().clickable(actionStartActivity<MainActivity>()), contentAlignment = Alignment.Center) {
+    Box(GlanceModifier.fillMaxSize().clickable(openApp), contentAlignment = Alignment.Center) {
         Image(
             provider = ImageProvider(artBackground(ctx, size.width.value, size.height.value, theme, p[W_RADIUS] ?: 2, p[W_ALPHA] ?: 100, bg, p[W_DIM] ?: 35, p[W_DECO] ?: false)),
             contentDescription = null, modifier = GlanceModifier.fillMaxSize(), contentScale = ContentScale.FillBounds

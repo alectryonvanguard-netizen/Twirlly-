@@ -1,6 +1,7 @@
 package com.example.twirlly
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.*
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -31,7 +32,6 @@ import java.io.File
 
 val STORY_TYPE = intPreferencesKey("story_type")
 
-/** The 5 types you can choose when you add the widget. */
 val STORY_TYPES = listOf(
     "Story ring" to "Your latest story in a glowing ring",
     "Stories row" to "Your stories and creators you follow, side by side",
@@ -48,7 +48,6 @@ private val WHITE = ColorProvider(Color.White)
 private val DIM = ColorProvider(Color(0xFFB4B4C8))
 private val PINK = ColorProvider(Color(0xFFFF2D87))
 
-/** Reads the stories and posts the app saved on the phone. The widget never changes anything. */
 fun decode(ctx: Context, url: String, isImage: Boolean, side: Int): Bitmap? {
     if (url.isBlank()) return null
     val uri = if (url.startsWith("content:") || url.startsWith("file:")) Uri.parse(url) else Uri.fromFile(File(url))
@@ -141,7 +140,6 @@ private fun collage(items: List<Bitmap?>, cols: Int, rows: Int, tile: Int): Bitm
 
 private fun dpPx(ctx: Context, v: Float) = (v * ctx.resources.displayMetrics.density).toInt()
 
-/** Your stories on the home screen: 5 types, small, medium and large. */
 class StoriesWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
     override val sizeMode = SizeMode.Responsive(setOf(DpSize(110.dp, 110.dp), DpSize(250.dp, 110.dp), DpSize(250.dp, 250.dp)))
@@ -160,7 +158,6 @@ class StoriesWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = StoriesWidget()
 }
 
-/** Optional: call this after a story or post is saved so the widget updates at once. */
 fun refreshStoriesWidget(ctx: Context) {
     CoroutineScope(Dispatchers.IO).launch { try { StoriesWidget().updateAll(ctx.applicationContext) } catch (_: Throwable) {} }
 }
@@ -173,13 +170,14 @@ private fun StoriesContent(type: Int, theme: Int, radius: Int, alpha: Int, bg: B
     val tall = size.height >= 200.dp
     val first = d.stories.firstOrNull()
     val sub = if (first == null) "Tap to add your story" else d.stories.size.toString() + " story" + (if (d.stories.size > 1) "s" else "") + " · " + d.hoursLeft + "h left"
-    Box(GlanceModifier.fillMaxSize().clickable(actionStartActivity<MainActivity>()), contentAlignment = Alignment.Center) {
+    val openApp = actionStartActivity(Intent(ctx, MainActivity::class.java))
+    Box(GlanceModifier.fillMaxSize().clickable(openApp), contentAlignment = Alignment.Center) {
         Image(
             provider = ImageProvider(artBackground(ctx, size.width.value, size.height.value, theme, radius, alpha, bg, dim, deco)), contentDescription = null,
             modifier = GlanceModifier.fillMaxSize(), contentScale = ContentScale.FillBounds
         )
         when (type) {
-            0 -> { // story ring
+            0 -> {
                 val r = ring(first?.bmp ?: d.avatar, dpPx(ctx, if (tall) 130f else 90f))
                 if (wide && !tall) Row(GlanceModifier.fillMaxSize().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Image(ImageProvider(r), null, GlanceModifier.size(84.dp))
@@ -191,7 +189,7 @@ private fun StoriesContent(type: Int, theme: Int, radius: Int, alpha: Int, bg: B
                     if (tall) { Text(sub, style = TextStyle(color = DIM, fontSize = 13.sp)); if (d.storyCaption.isNotBlank()) Text(d.storyCaption.take(50), style = TextStyle(color = WHITE, fontSize = 13.sp)) }
                 }
             }
-            1 -> { // stories row
+            1 -> {
                 val all = d.stories.map { StoryItem(if (it === first) "You" else "Story", "", it.bmp) } + d.posts.map { StoryItem(it.label.removePrefix("@"), "", it.bmp) }
                 val list = (if (all.isEmpty()) listOf(StoryItem("Add", "", d.avatar)) else all).take(if (tall) 5 else if (wide) 4 else 2)
                 Column(GlanceModifier.fillMaxSize().padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -206,7 +204,7 @@ private fun StoriesContent(type: Int, theme: Int, radius: Int, alpha: Int, bg: B
                     }
                 }
             }
-            2 -> { // story card
+            2 -> {
                 val pic = first?.bmp ?: d.posts.firstOrNull()?.bmp
                 if (pic != null) Image(ImageProvider(pic), null, GlanceModifier.fillMaxSize().cornerRadius(24.dp), contentScale = ContentScale.Crop)
                 Column(GlanceModifier.fillMaxSize().padding(12.dp), verticalAlignment = Alignment.Bottom) {
@@ -214,7 +212,7 @@ private fun StoriesContent(type: Int, theme: Int, radius: Int, alpha: Int, bg: B
                     Text(sub, style = TextStyle(color = WHITE, fontSize = 12.sp))
                 }
             }
-            3 -> { // feed peek
+            3 -> {
                 val p = d.posts.firstOrNull()
                 val parts = (p?.sub ?: "").split("|")
                 val cap = parts.getOrNull(0) ?: ""; val likes = parts.getOrNull(1) ?: "0"
@@ -234,7 +232,7 @@ private fun StoriesContent(type: Int, theme: Int, radius: Int, alpha: Int, bg: B
                     }
                 }
             }
-            else -> { // photo grid
+            else -> {
                 val pics = (d.stories + d.posts).map { it.bmp }
                 val (cols, rows) = if (tall) 3 to 3 else if (wide) 4 to 2 else 2 to 2
                 Image(ImageProvider(collage(pics, cols, rows, dpPx(ctx, if (tall) 70f else 54f))), null, GlanceModifier.fillMaxSize().padding(8.dp), contentScale = ContentScale.Fit)
@@ -243,8 +241,6 @@ private fun StoriesContent(type: Int, theme: Int, radius: Int, alpha: Int, bg: B
     }
 }
 
-
-/** Your newest story from the last 24 hours as a picture (a video story gives its first frame), or null. */
 fun latestStoryPicture(ctx: Context, side: Int): Bitmap? {
     val f = listOf("twirlly_state.json", "clipzy_state.json").map { File(ctx.filesDir, it) }.firstOrNull { it.exists() } ?: return null
     return try {
