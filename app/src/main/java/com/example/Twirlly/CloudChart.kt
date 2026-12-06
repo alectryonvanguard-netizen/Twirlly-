@@ -1,6 +1,15 @@
 package com.example.twirlly
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.os.Handler
+import com.google.firebase.storage.FirebaseStorage
+import com.google.firebase.storage.StorageMetadata
+import java.io.ByteArrayOutputStream
 import android.os.Looper
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldPath
@@ -19,7 +28,11 @@ import kotlinx.coroutines.tasks.await
 /** Messages between friends, and videos sent from the share sheet. Saved in Firebase (chats). */
 object CloudChat {
     class Chat(val id: String, val otherUid: String, val otherName: String, val lastText: String, val lastAt: Long, val lastFrom: String, val myRead: Long, val otherRead: Long)
-    class Msg(val id: String, val from: String, val text: String, val postId: String?, val postUser: String, val at: Long)
+    class Msg(
+        val id: String, val from: String, val text: String, val postId: String?, val postUser: String, val at: Long,
+        val kind: String = "text", val mediaUrl: String? = null, val thumbUrl: String? = null, val sticker: String? = null,
+        val reactions: Map<String, String> = emptyMap(), val fileName: String? = null, val fileSize: Long = 0L, val durationMs: Long = 0L
+    )
     class Friend(val uid: String, val name: String, val avatar: String?)
 
     private fun db() = FirebaseFirestore.getInstance()
@@ -71,22 +84,37 @@ object CloudChat {
             .addSnapshotListener { snap, err ->
                 if (err != null || snap == null) return@addSnapshotListener
                 onMsgs(snap.documents.map { d ->
+                    val rx = (d.get("reactions") as? Map<*, *>)?.mapNotNull { (k, v) -> if (k is String && v is String) k to v else null }?.toMap() ?: emptyMap()
                     Msg(d.id, d.getString("from") ?: "", d.getString("text") ?: "", d.getString("postId"), d.getString("postUser") ?: "",
-                        d.getTimestamp("createdAt")?.toDate()?.time ?: System.currentTimeMillis())
+                        d.getTimestamp("createdAt")?.toDate()?.time ?: System.currentTimeMillis(),
+                        d.getString("kind") ?: "text", d.getString("mediaUrl"), d.getString("thumbUrl"), d.getString("sticker"), rx, d.getString("fileName"), d.getLong("fileSize") ?: 0L, d.getLong("durationMs") ?: 0L)
                 })
             }
 
     /** Sends a text, or a video from the share sheet (post = cloud id, author name, caption). */
-    suspend fun send(otherUid: String, otherName: String, myName: String, text: String, post: Triple<String, String, String>? = null): Boolean {
+    suspend fun send(
+        otherUid: String, otherName: String, myName: String, text: String, post: Triple<String, String, String>? = null,
+        kind: String = "text", mediaUrl: String? = null, thumbUrl: String? = null, sticker: String? = null,
+        fileName: String? = null, fileSize: Long = 0L, durationMs: Long = 0L
+    ): Boolean {
         val me = Cloud.uid() ?: return false
-        if (me == otherUid || (text.isBlank() && post == null)) return false
+        if (me == otherUid || (text.isBlank() && post == null && mediaUrl == null && sticker == null)) return false
         return try {
             val id = chatId(me, otherUid)
             val a = if (me < otherUid) me else otherUid
             val b = if (me < otherUid) otherUid else me
             val chat = db().collection("chats").document(id)
             val msg = chat.collection("messages").document()
-            val preview = if (post != null) "🎬 Video from @" + post.second else text.take(80)
+            val preview = when {
+                post != null -> "🎬 Video from @" + post.second
+                kind == "photo" -> "📷 Photo"
+                kind == "video" -> "🎥 Video"
+                kind == "sticker" -> "✨ Sticker"
+                kind == "voice" -> "🎤 Voice message"
+                kind == "file" -> "📎 " + (fileName ?: "File")
+                kind == "gif" -> "GIF"
+                else -> text.take(80)
+            }
             val bt = db().batch()
             bt.set(
                 chat,
@@ -97,12 +125,107 @@ object CloudChat {
                 ),
                 SetOptions.merge()
             )
-            val m = hashMapOf<String, Any>("from" to me, "text" to text.take(1000), "createdAt" to FieldValue.serverTimestamp())
+            val m = hashMapOf<String, Any>("from" to me, "text" to text.take(1000), "kind" to (if (post != null) "post" else kind), "createdAt" to FieldValue.serverTimestamp())
+            if (mediaUrl != null) m["mediaUrl"] = mediaUrl
+            if (thumbUrl != null) m["thumbUrl"] = thumbUrl
+            if (sticker != null) m["sticker"] = sticker
+            if (fileName != null) { m["fileName"] = fileName.take(120); m["fileSize"] = fileSize }
+            if (durationMs > 0) m["durationMs"] = durationMs
             if (post != null) { m["postId"] = post.first; m["postUser"] = post.second; m["postCaption"] = post.third.take(100) }
             bt.set(msg, m)
             bt.commit().await()
             true
         } catch (e: Exception) { false }
+    }
+
+    fun react(chatId: String, msgId: String, emoji: String?) {
+        val me = Cloud.uid() ?: return
+        try { db().collection("chats").document(chatId).collection("messages").document(msgId).update("reactions.$me", emoji ?: FieldValue.delete()) } catch (_: Exception) {}
+    }
+
+    fun deleteMsg(chatId: String, msgId: String) {
+        try { db().collection("chats").document(chatId).collection("messages").document(msgId).delete() } catch (_: Exception) {}
+    }
+
+    fun sizeOf(ctx: Context, uri: Uri): Long = try { ctx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: 0L } catch (e: Exception) { 0L }
+
+    /** Name, size and type of a file the person picked. */
+    fun fileInfo(ctx: Context, uri: Uri): Triple<String, Long, String> {
+        var name = "file"; var size = 0L
+        try {
+            ctx.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val n = c.getColumnIndex(OpenableColumns.DISPLAY_NAME); val s = c.getColumnIndex(OpenableColumns.SIZE)
+                    if (n >= 0) name = c.getString(n) ?: name
+                    if (s >= 0) size = c.getLong(s)
+                }
+            }
+        } catch (_: Exception) {}
+        return Triple(name.take(100), size, ctx.contentResolver.getType(uri) ?: "application/octet-stream")
+    }
+
+    /** Uploads any file or voice note up to 40 MB as it is. */
+    suspend fun uploadRaw(ctx: Context, uri: Uri, prefix: String, name: String, mime: String, onProgress: (Float) -> Unit): String? {
+        val uid = Cloud.uid() ?: return null
+        return try {
+            if (sizeOf(ctx, uri) > 40_000_000L) return null
+            val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_").takeLast(60)
+            val ref = FirebaseStorage.getInstance().reference.child("users/$uid/chat/" + prefix + "_" + System.currentTimeMillis() + "_" + safe)
+            val t = ref.putFile(uri, StorageMetadata.Builder().setContentType(mime).build())
+            t.addOnProgressListener { onProgress(it.bytesTransferred.toFloat() / maxOf(1L, it.totalByteCount)) }
+            t.await()
+            ref.downloadUrl.await().toString()
+        } catch (e: Exception) { null }
+    }
+
+    /** Uploads a photo (shrunk to 1280 px) or a video (up to 40 MB, with a picture from it). Returns the web address and the picture. */
+    suspend fun uploadMedia(ctx: Context, uri: Uri, video: Boolean, onProgress: (Float) -> Unit): Pair<String, String?>? {
+        val uid = Cloud.uid() ?: return null
+        val st = FirebaseStorage.getInstance().reference
+        return try {
+            val ts = System.currentTimeMillis()
+            if (!video) {
+                val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, o) }
+                var s = 1
+                while (o.outWidth / (s * 2) >= 1280 && o.outHeight / (s * 2) >= 1280) s *= 2
+                val b = ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = s }) } ?: return null
+                val sc = 1280f / maxOf(b.width, b.height)
+                val out = if (sc < 1f) Bitmap.createScaledBitmap(b, (b.width * sc).toInt(), (b.height * sc).toInt(), true) else b
+                val bos = ByteArrayOutputStream()
+                out.compress(Bitmap.CompressFormat.JPEG, 85, bos)
+                val ref = st.child("users/$uid/chat/p_$ts.jpg")
+                val t = ref.putBytes(bos.toByteArray(), StorageMetadata.Builder().setContentType("image/jpeg").build())
+                t.addOnProgressListener { onProgress(it.bytesTransferred.toFloat() / maxOf(1L, it.totalByteCount)) }
+                t.await()
+                Pair(ref.downloadUrl.await().toString(), null)
+            } else {
+                val len = sizeOf(ctx, uri)
+                if (len <= 0L || len > 40_000_000L) return null
+                val ref = st.child("users/$uid/chat/v_$ts.mp4")
+                val t = ref.putFile(uri, StorageMetadata.Builder().setContentType("video/mp4").build())
+                t.addOnProgressListener { onProgress(it.bytesTransferred.toFloat() / maxOf(1L, it.totalByteCount)) }
+                t.await()
+                val url = ref.downloadUrl.await().toString()
+                var thumb: String? = null
+                try {
+                    val r = MediaMetadataRetriever()
+                    r.setDataSource(ctx, uri)
+                    val f = r.getFrameAtTime(500_000) ?: r.getFrameAtTime(0)
+                    r.release()
+                    if (f != null) {
+                        val sc = 360f / maxOf(f.width, f.height)
+                        val small = if (sc < 1f) Bitmap.createScaledBitmap(f, (f.width * sc).toInt(), (f.height * sc).toInt(), true) else f
+                        val bos = ByteArrayOutputStream()
+                        small.compress(Bitmap.CompressFormat.JPEG, 80, bos)
+                        val tr = st.child("users/$uid/chat/t_$ts.jpg")
+                        tr.putBytes(bos.toByteArray(), StorageMetadata.Builder().setContentType("image/jpeg").build()).await()
+                        thumb = tr.downloadUrl.await().toString()
+                    }
+                } catch (_: Exception) {}
+                Pair(url, thumb)
+            }
+        } catch (e: Exception) { null }
     }
 
     private suspend fun friendOf(uid: String): Friend? = try {
