@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -126,6 +127,7 @@ fun ShareSheet(v: Video, vm: AppViewModel, onDismiss: () -> Unit) {
     var reportOpen by remember { mutableStateOf(false) }
     var playlistOpen by remember { mutableStateOf(false) }
     var blockOpen by remember { mutableStateOf(false) }
+    var friendOpen by remember { mutableStateOf(false) }
 
     fun toast(m: String) = Toast.makeText(ctx, m, Toast.LENGTH_SHORT).show()
     fun send(pkg: String?) {
@@ -148,6 +150,7 @@ fun ShareSheet(v: Video, vm: AppViewModel, onDismiss: () -> Unit) {
     }
 
     val actions = ArrayList<Act>()
+    actions.add(Act(Icons.Default.Send, "Send to friend") { friendOpen = true })
     if (v.project != null) actions.add(Act(Icons.Default.Fullscreen, "Clear display") { ClearDisplay.on = true; onDismiss() })
     actions.add(Act(Icons.Default.Link, "Copy link") {
         (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Twirlly", link))
@@ -204,6 +207,10 @@ fun ShareSheet(v: Video, vm: AppViewModel, onDismiss: () -> Unit) {
         }
     }
 
+    if (friendOpen) FriendPickerSheet(onDismiss = { friendOpen = false }) { f ->
+        friendOpen = false
+        sendVideoTo(vm, v, f) { _, msg -> toast(msg); onDismiss() }
+    }
     if (reportOpen) {
         var reason by remember { mutableStateOf(REPORT_REASONS[0]) }
         AlertDialog(
