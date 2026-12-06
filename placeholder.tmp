@@ -1,0 +1,1 @@
+    fun plus(x: Float, y: Float, s: Float, al: Int) { p.style = Paint.Style.STROKE; p.strokeWidth = d * 1.4f; p.color = 0xFFFFFFFF.toInt(); p.alpha = (al * a).toInt(); c.drawLine(x - s, y, x + s, y, p); c.drawLine(x, y - s, x, y + s, p) }
