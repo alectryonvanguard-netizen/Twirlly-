@@ -27,7 +27,7 @@ import kotlinx.coroutines.tasks.await
 
 /** Messages between friends, and videos sent from the share sheet. Saved in Firebase (chats). */
 object CloudChat {
-    class Chat(val id: String, val otherUid: String, val otherName: String, val lastText: String, val lastAt: Long, val lastFrom: String, val myRead: Long, val otherRead: Long)
+    class Chat(val id: String, val otherUid: String, val otherName: String, val lastText: String, val lastAt: Long, val lastFrom: String, val myRead: Long, val otherRead: Long, val themeUrl: String? = null)
     class Msg(
         val id: String, val from: String, val text: String, val postId: String?, val postUser: String, val at: Long,
         val kind: String = "text", val mediaUrl: String? = null, val thumbUrl: String? = null, val sticker: String? = null,
@@ -62,7 +62,7 @@ object CloudChat {
                 Chat(
                     d.id, other, (names?.get(other) as? String) ?: "user", d.getString("lastText") ?: "",
                     d.getTimestamp("lastAt")?.toDate()?.time ?: System.currentTimeMillis(), d.getString("lastFrom") ?: "",
-                    ms(read?.get(me)), ms(read?.get(other))
+                    ms(read?.get(me)), ms(read?.get(other)), ((d.get("theme") as? Map<*, *>)?.get("url") as? String)
                 )
             }.sortedByDescending { it.lastAt }
             _chats.value = list
