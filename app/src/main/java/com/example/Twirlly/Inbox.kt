@@ -229,7 +229,7 @@ private fun InboxTab(label: String, unread: Int, on: Boolean, modifier: Modifier
 class StickerPack(val name: String, val premium: Boolean, val items: List<String>)
 
 /** Stickers for chats. The first two packs are free, the others need Premium. They move by themselves. */
-val STICKER_PACKS = listOf(
+private val STICKER_PACKS = listOf(
     StickerPack("Classic", false, listOf("😂", "❤️", "🔥", "👍", "😍", "🥳", "😭", "🙌", "💯", "😎", "🤩", "👏")),
     StickerPack("Party", false, listOf("🎉", "🎂", "🍾", "🎈", "🪩", "💃", "🕺", "🎁", "🥂", "🎊", "🍕", "🚀")),
     StickerPack("Christmas", true, listOf("🎄", "🎅", "🤶", "🦌", "☃️", "❄️", "🔔", "⛄", "🕯️", "🍪", "🌟", "🧦")),
