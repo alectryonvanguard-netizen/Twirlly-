@@ -78,6 +78,7 @@ html,body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent;-webk
 .icn{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
 #nav a.item span{line-height:1}
 .mlogo{display:none;align-items:center;gap:8px;font-size:19px}
+.adtag{background:#fff;color:#111;font-size:11px;font-weight:800;padding:2px 8px;border-radius:50px}
 .lite{font-size:10px;font-weight:800;background:var(--grad);color:#fff;padding:2px 7px;border-radius:50px;margin-left:6px;vertical-align:middle}
 .coin{font-size:13px;color:var(--dim)}
 .rtabs{display:none}
@@ -364,15 +365,48 @@ function reelHtml(d) {
       <button data-a="share"><span class="ic">🔗</span><span>Share</span></button>
       ${isIOS ? "" : `<a href="${appLink("/v/" + id)}"><button><span class="ic">📱</span><span>App</span></button></a>`}</div></div>`;
 }
-function mountReels(docs) {
+// ---- ads between posts (made on /admin/ads) ----
+let ADS = null;
+async function loadAds() {
+  if (ADS) return ADS;
+  ADS = { list: [], every: 15, on: true };
+  try {
+    const c = await getDoc(doc(db, "config", "ads"));
+    if (c.exists()) { ADS.every = Math.max(3, Number(c.data().every) || 15); ADS.on = c.data().enabled !== false; }
+    const s = await getDocs(query(collection(db, "ads"), where("active", "==", true))), now = Date.now();
+    ADS.list = s.docs.map((d) => ({ id: d.id, ...d.data() })).filter((a) => safeUrl(a.url) && (!a.start || a.start <= now) && (!a.end || a.end >= now));
+  } catch (e) {}
+  return ADS;
+}
+const adSeen = new Set();
+function countAd(id, field) {
+  if (!me || (field === "impressions" && adSeen.has(id))) return;
+  adSeen.add(id + (field === "clicks" ? Math.random() : ""));
+  updateDoc(doc(db, "ads", id), { [field]: increment(1) }).catch(() => {});
+}
+function adHtml(a) {
+  const media = a.type === "video" ? `<video src="${safeUrl(a.url)}" muted loop playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover"></video>` : `<img src="${safeUrl(a.url)}" alt="" style="width:100%;height:100%;object-fit:cover">`;
+  return `<div class="reel ad" data-id="ad_${esc(a.id)}" data-ad="${esc(a.id)}" style="position:relative"><div class="box"><div class="st">${media}</div>
+    <div class="cap"><span class="adtag">Sponsored</span><div style="margin-top:6px"><b>${esc(a.advertiser || "")}</b></div><div>${esc(a.title || "")}</div><div style="color:#ddd;font-size:13px">${linkify(a.text || "")}</div>
+    ${safeUrl(a.link) ? `<button class="btn small" data-a="adcta" style="margin-top:8px;pointer-events:auto">${esc(a.cta || "Learn more")}</button>` : ""}</div></div></div>`;
+}
+
+function mountReels(docs, ads) {
   if (reelIO) reelIO.disconnect();
   const fol = location.pathname === "/following";
-  view.innerHTML = `<div class="rtabs"><a href="/following" data-link class="${fol ? "on" : ""}">Following</a><a href="/" data-link class="${fol ? "" : "on"}">For You</a></div><div class="reels" id="reels">${docs.map(reelHtml).join("")}</div>`;
+  const items = []; let adk = 0;
+  docs.forEach((d, i) => { items.push(d); if (ads && ads.on && ads.list.length && (i + 1) % ads.every === 0 && i < docs.length - 1) { items.push({ ad: ads.list[adk % ads.list.length] }); adk++; } });
+  view.innerHTML = `<div class="rtabs"><a href="/following" data-link class="${fol ? "on" : ""}">Following</a><a href="/" data-link class="${fol ? "" : "on"}">For You</a></div><div class="reels" id="reels">${items.map((x) => (x.ad ? adHtml(x.ad) : reelHtml(x))).join("")}</div>`;
   const by = Object.fromEntries(docs.map((d) => [d.id, d]));
-  const mount = (it) => { if (it._pl) return; const st = it.querySelector(".st"); it._pl = mountPlayer(st, ps(by[it.dataset.id].data ? by[it.dataset.id].data() : by[it.dataset.id])); };
+  const mount = (it) => { if (it.dataset.ad || it._pl) return; const st = it.querySelector(".st"); it._pl = mountPlayer(st, ps(by[it.dataset.id].data ? by[it.dataset.id].data() : by[it.dataset.id])); };
   const unmount = (it) => { if (it._pl) { it._pl.destroy(); it._pl = null; const p = by[it.dataset.id].data ? by[it.dataset.id].data() : by[it.dataset.id]; it.querySelector(".st").className = "st"; it.querySelector(".st").innerHTML = `<div class="poster" style="${safeUrl(p.cover) ? `background-image:url('${safeUrl(p.cover)}')` : ""}">▶</div>`; } };
   reelIO = new IntersectionObserver((es) => es.forEach(async (en) => {
     const it = en.target;
+    if (it.dataset.ad) {
+      const v = it.querySelector("video");
+      if (en.isIntersecting && en.intersectionRatio > 0.6) { v?.play().catch(() => {}); countAd(it.dataset.ad, "impressions"); } else v?.pause();
+      return;
+    }
     if (en.isIntersecting && en.intersectionRatio > 0.6) {
       if (S.autoplay) mount(it);
       if (canRead() && !it._lk) { it._lk = 1; try { if ((await getDoc(doc(db, "posts", it.dataset.id, "likes", me.uid))).exists()) it.querySelector('[data-a="like"]').classList.add("on"); } catch (e) {} }
@@ -383,6 +417,7 @@ function mountReels(docs) {
   let lastTap = 0, tapTimer = null;
   $("#reels").addEventListener("click", (e) => {
     const st = e.target.closest(".st"); if (!st) return;
+    if (st.closest(".reel")?.dataset.ad) return;
     if (st._pass) { st._pass = false; return; }
     e.stopPropagation(); e.preventDefault();
     const it = st.closest(".reel"), now = Date.now();
@@ -395,6 +430,12 @@ function mountReels(docs) {
   }, true);
   $("#reels").addEventListener("click", async (e) => {
     const it = e.target.closest(".reel"); if (!it) return;
+    if (it.dataset.ad) {
+      const a = ((ADS && ADS.list) || []).find((x) => x.id === it.dataset.ad);
+      if (e.target.closest('[data-a="adcta"]') && a && safeUrl(a.link)) { countAd(a.id, "clicks"); window.open(a.link, "_blank", "noopener"); return; }
+      const v = it.querySelector("video"); if (v) v.muted = !v.muted;
+      return;
+    }
     if (e.target.closest(".poster") || (e.target.classList.contains("st") && e.target.querySelector(".poster"))) return mount(it);
     const btn = e.target.closest("button[data-a]"); if (!btn) return;
     const id = it.dataset.id, a = btn.dataset.a;
@@ -452,7 +493,7 @@ async function homePage(following) {
     } else docs = (await getDocs(query(collection(db, "posts"), orderBy("createdAt", "desc"), limit(40)))).docs;
     docs = docs.filter(notBlocked);
     if (!docs.length) { view.innerHTML = `<div class="hero"><p>${following ? "Follow people to see their posts here." : "No posts yet."}</p></div>`; return; }
-    mountReels(docs);
+    mountReels(docs, await loadAds());
   } catch (e) { view.innerHTML = `<p class="err pad">Could not load the feed.</p>`; }
 }
 
@@ -667,14 +708,76 @@ async function coverOf(file, isVideo) {
   c.getContext("2d").drawImage(el, 0, 0, c.width, c.height); URL.revokeObjectURL(u);
   return new Promise((r) => c.toBlob(r, "image/jpeg", 0.82));
 }
-const ADMINS = ["samsangacom249@gmail.com"];
+const ADMINS = ["alectryonvanguard@gmail.com"];
+async function adsAdminPage() {
+  if (!canRead()) return needSign("Ads");
+  if (!ADMINS.includes((me.email || "").toLowerCase())) { view.innerHTML = `<div class="hero"><h1>Not allowed</h1><p>This page is only for the Twirlly owner.</p></div>`; return; }
+  view.innerHTML = SKEL;
+  let cfg = { every: 15, enabled: true }; try { const c = await getDoc(doc(db, "config", "ads")); if (c.exists()) cfg = { ...cfg, ...c.data() }; } catch (e) {}
+  let list = []; try { list = (await getDocs(collection(db, "ads"))).docs.map((d) => ({ id: d.id, ...d.data() })); } catch (e) {}
+  list.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+  const status = (a) => { const n = Date.now(); return a.active === false ? "Paused" : a.end && a.end < n ? "Ended" : a.start && a.start > n ? "Scheduled" : "Running"; };
+  const dstr = (ms) => (ms ? new Date(ms).toISOString().slice(0, 10) : "");
+  const draw = (e0) => {
+    const e = e0 || {};
+    view.innerHTML = `<div class="pad" style="max-width:720px"><div class="row"><h2 style="margin:0;flex:1">Ads <span class="lite">ADMIN</span></h2><a href="/admin" data-link class="btn ghost small">Updates</a></div>
+      <div class="set"><h3>Settings</h3><div class="line"><span>Show ads</span><span class="sw ${cfg.enabled !== false ? "on" : ""}" id="ae"></span></div>
+        <div class="line"><span>Show an ad after every</span><span><input class="tx" id="ev" type="number" min="3" max="100" value="${cfg.every || 15}" style="width:80px;display:inline-block;margin:0"> videos</span></div>
+        <div id="sm" class="ok"></div><button class="btn small" id="ss" style="margin:8px 0">Save settings</button></div>
+      <div class="set"><h3>${e0 ? "Edit ad" : "New ad"}</h3>
+        <input class="tx" id="ad1" placeholder="Advertiser name" maxlength="40" value="${esc(e.advertiser || "")}"><input class="tx" id="ad2" placeholder="Headline" maxlength="80" value="${esc(e.title || "")}">
+        <textarea class="tx" id="ad3" placeholder="Text" maxlength="200" rows="2">${esc(e.text || "")}</textarea>
+        <div class="row"><input class="tx" id="ad4" placeholder="Button text (Learn more)" maxlength="20" value="${esc(e.cta || "")}" style="flex:1"><input class="tx" id="ad5" placeholder="Link https://..." value="${esc(e.link || "")}" style="flex:2"></div>
+        <div class="row"><span class="dim">Start</span><input type="date" id="ad6" value="${dstr(e.start)}"><span class="dim">End</span><input type="date" id="ad7" value="${dstr(e.end)}"><span class="dim">Weight</span><select class="tx" id="ad8" style="width:auto;margin:0">${[1, 2, 3, 4, 5].map((n) => `<option ${(e.weight || 1) === n ? "selected" : ""}>${n}</option>`).join("")}</select></div>
+        <p class="dim" style="margin:8px 0 2px">Photo (5 MB) or video (60 seconds, 40 MB).${e0 ? " Leave empty to keep the current one." : ""}</p><input type="file" id="adf" accept="image/*,video/*">
+        <div class="err" id="am"></div><div class="row"><button class="btn small" id="asave">${e0 ? "Save changes" : "Publish ad"}</button>${e0 ? `<button class="btn ghost small" id="acancel">Cancel</button>` : ""}</div></div>
+      <h3>Your ads</h3>${list.length ? list.map((a) => `<div class="set"><div class="row">${a.type === "video" ? `<video src="${safeUrl(a.url)}" muted playsinline style="width:60px;height:80px;object-fit:cover;border-radius:10px"></video>` : `<img src="${safeUrl(a.url)}" alt="" style="width:60px;height:80px;object-fit:cover;border-radius:10px">`}
+        <div style="flex:1"><b>${esc(a.advertiser || "")}</b> · ${esc(a.title || "")}<br><span class="dim">${status(a)} · ${dstr(a.start) || "now"} to ${dstr(a.end) || "no end"} · weight ${a.weight || 1}</span><br>
+        <span class="dim">👁 ${a.impressions || 0} views · 👆 ${a.clicks || 0} taps · ${(a.impressions ? ((a.clicks || 0) / a.impressions) * 100 : 0).toFixed(1)}%</span></div></div>
+        <div class="row" style="margin-top:8px"><button class="btn ghost small" data-ed="${a.id}">Edit</button><button class="btn ghost small" data-pa="${a.id}">${a.active === false ? "Resume" : "Pause"}</button><button class="btn ghost small" data-de="${a.id}">Delete</button></div></div>`).join("") : `<p class="dim">No ads yet.</p>`}</div>`;
+    let on = cfg.enabled !== false;
+    $("#ae").onclick = () => { on = !on; $("#ae").classList.toggle("on", on); };
+    $("#ss").onclick = async () => { try { await setDoc(doc(db, "config", "ads"), { enabled: on, every: Math.max(3, Math.min(100, Number($("#ev").value) || 15)) }, { merge: true }); cfg = { enabled: on, every: Number($("#ev").value) || 15 }; $("#sm").textContent = "Saved."; } catch (err) { $("#sm").textContent = "Not allowed."; } };
+    $("#acancel")?.addEventListener("click", () => draw());
+    view.querySelectorAll("[data-ed]").forEach((b) => (b.onclick = () => { draw(list.find((x) => x.id === b.dataset.ed)); window.scrollTo(0, 0); }));
+    view.querySelectorAll("[data-pa]").forEach((b) => (b.onclick = async () => { const a = list.find((x) => x.id === b.dataset.pa); await updateDoc(doc(db, "ads", a.id), { active: a.active === false }); adsAdminPage(); }));
+    view.querySelectorAll("[data-de]").forEach((b) => (b.onclick = async () => {
+      const a = list.find((x) => x.id === b.dataset.de); if (!confirm("Delete this ad for good?")) return;
+      await deleteDoc(doc(db, "ads", a.id)); try { await deleteObject(sref(storage, a.url)); } catch (err) {} adsAdminPage();
+    }));
+    $("#asave").onclick = async () => {
+      const m = (t, ok) => { $("#am").className = ok ? "ok" : "err"; $("#am").textContent = t; };
+      const f = $("#adf").files[0], link = $("#ad5").value.trim();
+      if (!$("#ad1").value.trim()) return m("Write the advertiser name.");
+      if (link && !/^https:\/\//.test(link)) return m("The link must start with https://");
+      if (!f && !e0) return m("Choose a photo or a video.");
+      try {
+        let type = e.type || "image", url = e.url || "";
+        if (f) {
+          const isVid = f.type.startsWith("video/");
+          if (isVid) { const mt = await videoMeta(f); if (mt.dur > 61) return m("Videos can be up to 60 seconds."); if (f.size > 40e6) return m("Video is bigger than 40 MB."); }
+          else if (f.size > 5e6) return m("Photo is bigger than 5 MB.");
+          m("Uploading...", true); type = isVid ? "video" : "image";
+          url = await uploadTo(f, `admin/ad_${Date.now()}.${(f.name.split(".").pop() || "bin").toLowerCase()}`, f.type, () => {});
+        }
+        const s6 = $("#ad6").value, s7 = $("#ad7").value;
+        const data = { advertiser: $("#ad1").value.trim(), title: $("#ad2").value.trim(), text: $("#ad3").value.trim(), cta: $("#ad4").value.trim(), link, type, url,
+          start: s6 ? new Date(s6 + "T00:00:00").getTime() : 0, end: s7 ? new Date(s7 + "T23:59:59").getTime() : 0, weight: Number($("#ad8").value) || 1 };
+        if (e0) { await setDoc(doc(db, "ads", e0.id), data, { merge: true }); if (f && e.url && e.url !== url) { try { await deleteObject(sref(storage, e.url)); } catch (err) {} } }
+        else await setDoc(doc(collection(db, "ads")), { ...data, active: true, impressions: 0, clicks: 0, createdAt: serverTimestamp() });
+        adsAdminPage();
+      } catch (err) { m("Could not save. Check that Storage is on and you are signed in as the owner."); }
+    };
+  };
+  draw();
+}
 async function adminPage() {
   if (!canRead()) return needSign("Admin");
   if (!ADMINS.includes((me.email || "").toLowerCase())) { view.innerHTML = `<div class="hero"><h1>Not allowed</h1><p>This page is only for the Twirlly owner.</p></div>`; return; }
   let cfg = {}; try { const d = await getDoc(doc(db, "config", "notices")); cfg = d.exists() ? d.data() : {}; } catch (e) {}
   const SLOTS = [["sleep", "Time to sleep screen"], ["break", "Time for a break screen"], ["notice", "Notice (inside every inbox, and as a pop-up)"]];
   view.innerHTML = `<div class="pad" style="max-width:680px"><h2 style="margin-top:0">Twirlly updates <span class="lite">ADMIN</span></h2>
-    <p class="dim">Users see this inside the app without installing an update. Photo up to 5 MB, or a video up to 60 seconds and 40 MB.</p>` +
+    <div class="row"><a href="/admin/ads" data-link class="btn small">Manage ads</a></div><p class="dim">Users see this inside the app without installing an update. To change a photo or video, choose a new file and press Publish. The old file is removed. Photo up to 5 MB, or a video up to 60 seconds and 40 MB.</p>` +
     SLOTS.map(([k, n]) => { const c = cfg[k] || {}; return `<div class="set" data-slot="${k}"><h3>${n}</h3>
       <p class="dim">${c.url ? `Now: ${esc(c.type || "image")} · ${c.active === false ? "OFF" : "ON"} · <a href="${safeUrl(c.url)}" target="_blank" rel="noopener">preview</a>` : "Nothing set yet"}</p>
       <input type="file" accept="image/*,video/*" class="f">
@@ -700,6 +803,7 @@ async function adminPage() {
         const data = { id: String(Date.now()), type, url, active: true, until };
         if (k === "notice") { data.title = box.querySelector(".t").value.trim(); data.text = box.querySelector(".x").value.trim(); data.link = box.querySelector(".l").value.trim(); }
         await setDoc(doc(db, "config", "notices"), { [k]: data }, { merge: true });
+        if (f && old.url && old.url !== url) { try { await deleteObject(sref(storage, old.url)); } catch (e) {} }
         msg("Published. Users get it the next time they open the app.", true);
       } catch (e) { msg("Could not publish. Check that Storage is on and you are signed in as the owner."); }
     };
@@ -789,7 +893,7 @@ function route() {
   if (p0 === "library") return libraryPage();
   if (p0 === "rewards") return rewardsPage();
   if (p0 === "create") return createPage();
-  if (p0 === "admin") return adminPage();
+  if (p0 === "admin") return parts[1] === "ads" ? adsAdminPage() : adminPage();
   if (p0 === "settings") return settingsPage();
   if (LEGAL[p0]) return legalPage(p0);
   return homePage(false);
