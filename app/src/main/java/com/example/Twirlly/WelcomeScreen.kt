@@ -203,7 +203,7 @@ fun WelcomeScreen(vm: AppViewModel) {
                     }
                     TextButton(onClick = { stage = 2 }) { Text("Continue as guest", color = Color.White.copy(alpha = 0.8f)) }
                     Text(
-                        "Guest data stays on this phone only. Passwords are handled by Google Firebase and never stored by Twirlly.",
+                        "Guest data stays on this phone only. WE ARE NOT RESPONSIBLE FOR CONTENT BEING SHARED OR BEING SHOWED IN THE APPLICATION.",
                         color = Color.White.copy(alpha = 0.45f), fontSize = 11.sp, textAlign = TextAlign.Center
                     )
                 }
