@@ -77,8 +77,8 @@ fun FeedScreen(vm: AppViewModel, onOpenProfile: () -> Unit, onUser: (Video) -> U
     val list = if (forYou) covers else covers.filter { it.user in following }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        FeedPager(vm, list, 0, null, onOpenProfile, onUser, paused)
-        Row(
+        FeedPager(vm, list, 0, null, onOpenProfile, onUser, paused, ads = true)
+        if (!ClearDisplay.on) Row(
             Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp)
         ) {
@@ -95,22 +95,40 @@ fun FeedScreen(vm: AppViewModel, onOpenProfile: () -> Unit, onUser: (Video) -> U
 @Composable
 fun FeedPager(
     vm: AppViewModel, list: List<Video>, start: Int,
-    onClose: (() -> Unit)?, onProfile: (() -> Unit)? = null, onUser: (Video) -> Unit = {}, paused: Boolean = false
+    onClose: (() -> Unit)?, onProfile: (() -> Unit)? = null, onUser: (Video) -> Unit = {}, paused: Boolean = false,
+    ads: Boolean = false
 ) {
+    val ctx = LocalContext.current
     val settings by vm.settings.collectAsState()
     val profile by vm.profile.collectAsState()
+    val adList by AdRepo.ads.collectAsState()
+    val adEvery by AdRepo.every.collectAsState()
+    val adsOn by AdRepo.enabled.collectAsState()
+    LaunchedEffect(ads) { if (ads) { AdRepo.load(ctx); AdRepo.refresh(ctx) } }
+    // an ad after every N videos (never in kids mode, never in viewers opened from a profile)
+    val items = remember(list, adList, adEvery, adsOn, ads, settings.kidsMode) {
+        if (ads) withAds(list, adList, adEvery, adsOn && !settings.kidsMode) else list.map { FeedItem.Post(it) as FeedItem }
+    }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        if (list.isEmpty()) {
+        if (items.isEmpty()) {
             if (onClose != null) LaunchedEffect(Unit) { onClose() }
             Text("Nothing to show yet. Follow creators to fill this feed.", color = Color.White,
                 modifier = Modifier.align(Alignment.Center).padding(24.dp))
         } else {
-            val pager = rememberPagerState(initialPage = start.coerceIn(0, list.lastIndex)) { list.size }
-            VerticalPager(pager, Modifier.fillMaxSize(), key = { list[it].id }) { page ->
-                VideoPage(list[page], pager.currentPage == page && !paused, vm, onUser)
+            val pager = rememberPagerState(initialPage = start.coerceIn(0, items.lastIndex)) { items.size }
+            // scrolling to the next video brings the buttons back after "Clear display"
+            LaunchedEffect(pager.currentPage) { ClearDisplay.on = false }
+            VerticalPager(
+                pager, Modifier.fillMaxSize(),
+                key = { i -> when (val item = items[i]) { is FeedItem.Post -> "p" + item.v.id; is FeedItem.Sponsored -> "a" + item.ad.id + "_" + i } }
+            ) { page ->
+                when (val item = items[page]) {
+                    is FeedItem.Post -> VideoPage(item.v, pager.currentPage == page && !paused, vm, onUser)
+                    is FeedItem.Sponsored -> AdPage(item.ad, pager.currentPage == page && !paused)
+                }
             }
         }
-        Row(
+        if (!ClearDisplay.on) Row(
             Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -236,7 +254,8 @@ fun VideoPage(v: Video, active: Boolean, vm: AppViewModel, onUser: (Video) -> Un
         Modifier.fillMaxSize().pointerInput(v.id) {
             detectTapGestures(
                 onTap = {
-                    if (isDrama && pendingLike?.isActive == true) { pendingLike?.cancel(); heart = false; vm.openDrama(sid, vm.lastEpisode(sid) ?: maxOf(1, v.episodeNo)) }
+                    if (ClearDisplay.on) { ClearDisplay.on = false }
+                    else if (isDrama && pendingLike?.isActive == true) { pendingLike?.cancel(); heart = false; vm.openDrama(sid, vm.lastEpisode(sid) ?: maxOf(1, v.episodeNo)) }
                     else if (!v.isImage || isAlbum) paused = !paused
                 },
                 onLongPress = { showShare = true },
@@ -289,7 +308,7 @@ fun VideoPage(v: Video, active: Boolean, vm: AppViewModel, onUser: (Video) -> Un
             Icon(Icons.Default.Favorite, null, tint = Color(0xFFFF2D87), modifier = Modifier.size(110.dp))
         }
 
-        Column(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 16.dp, end = 90.dp)) {
+        if (!ClearDisplay.on) Column(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 16.dp, end = 90.dp)) {
             if (isDrama) {
                 Row(
                     Modifier.clip(RoundedCornerShape(50)).background(Brush.horizontalGradient(listOf(Color(0xFFFF2D87), Color(0xFF7B2FF7))))
@@ -312,7 +331,7 @@ fun VideoPage(v: Video, active: Boolean, vm: AppViewModel, onUser: (Video) -> Un
             }
         }
 
-        Column(
+        if (!ClearDisplay.on) Column(
             Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp)
