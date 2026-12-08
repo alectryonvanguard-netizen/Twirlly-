@@ -243,127 +243,133 @@ object CloudChat {
     }
 
     /** Name, size and type of a file the person picked. */
-Use code with caution.
-fun fileInfo(ctx: Context, uri: Uri): Triple<String, Long, String> {
-var name = "file"
-var size = 0L
-try {
-ctx.contentResolver.query(uri, null, null, null, null)?.use { c ->
-if (c.moveToFirst()) {
-val n = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-val s = c.getColumnIndex(OpenableColumns.SIZE)
-if (n >= 0) name = c.getString(n) ?: name
-if (s >= 0) size = c.getLong(s)
+    fun fileInfo(ctx: Context, uri: Uri): Triple<String, Long, String> {
+        var name = "file"
+        var size = 0L
+        try {
+            ctx.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val n = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    val s = c.getColumnIndex(OpenableColumns.SIZE)
+                    if (n >= 0) name = c.getString(n) ?: name
+                    if (s >= 0) size = c.getLong(s)
+                }
+            }
+        } catch (_: Exception) {}
+        return Triple(name.take(100), size, ctx.contentResolver.getType(uri) ?: "application/octet-stream")
+    }
+
+    /** Uploads any file or voice note up to 40 MB as it is. */
+    suspend fun uploadRaw(ctx: Context, uri: Uri, prefix: String, name: String, mime: String, onProgress: (Float) -> Unit): String? {
+        val uid = Cloud.uid() ?: return null
+        return try {
+            if (sizeOf(ctx, uri) > 40_000_000L) return null
+            val safe = name.replace(Regex("[^A-Za-z0-9.-]"), "").takeLast(60)
+            val ref = FirebaseStorage.getInstance().reference.child("users/$uid/chat/" + prefix + "" + System.currentTimeMillis() + "" + safe)
+            val t = ref.putFile(uri, StorageMetadata.Builder().setContentType(mime).build())
+            t.addOnProgressListener { onProgress(it.bytesTransferred.toFloat() / maxOf(1L, it.totalByteCount)) }
+            t.await()
+            ref.downloadUrl.await().toString()
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Uploads a photo (shrunk to 1280 px) or a video (up to 40 MB, with a picture from it). Returns the web address and the picture. */
+    suspend fun uploadMedia(ctx: Context, uri: Uri, video: Boolean, onProgress: (Float) -> Unit): Pair<String, String?>? {
+        val uid = Cloud.uid() ?: return null
+        val st = FirebaseStorage.getInstance().reference
+        return try {
+            val ts = System.currentTimeMillis()
+            if (!video) {
+                val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, o) }
+                var s = 1
+                while (o.outWidth / (s * 2) >= 1280 && o.outHeight / (s * 2) >= 1280) s *= 2
+                val b = ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = s }) } ?: return null
+                val sc = 1280f / maxOf(b.width, b.height)
+                val out = if (sc < 1f) Bitmap.createScaledBitmap(b, (b.width * sc).toInt(), (b.height * sc).toInt(), true) else b
+                val bos = ByteArrayOutputStream()
+                out.compress(Bitmap.CompressFormat.JPEG, 85, bos)
+                val ref = st.child("users/$uid/chat/p_$ts.jpg")
+                val t = ref.putBytes(bos.toByteArray(), StorageMetadata.Builder().setContentType("image/jpeg").build())
+                t.addOnProgressListener { onProgress(it.bytesTransferred.toFloat() / maxOf(1L, it.totalByteCount)) }
+                t.await()
+                Pair(ref.downloadUrl.await().toString(), null)
+            } else {
+                val len = sizeOf(ctx, uri)
+                if (len <= 0L || len > 40_000_000L) return null
+                val ref = st.child("users/$uid/chat/v_$ts.mp4")
+                val t = ref.putFile(uri, StorageMetadata.Builder().setContentType("video/mp4").build())
+                t.addOnProgressListener { onProgress(it.bytesTransferred.toFloat() / maxOf(1L, it.totalByteCount)) }
+                t.await()
+                val url = ref.downloadUrl.await().toString()
+                var thumb: String? = null
+                try {
+                    val r = MediaMetadataRetriever()
+                    r.setDataSource(ctx, uri)
+                    val f = r.getFrameAtTime(500_000) ?: r.getFrameAtTime(0)
+                    r.release()
+                    if (f != null) {
+                        val sc = 360f / maxOf(f.width, f.height)
+                        val small = if (sc < 1f) Bitmap.createScaledBitmap(f, (f.width * sc).toInt(), (f.height * sc).toInt(), true) else f
+                        val bos = ByteArrayOutputStream()
+                        small.compress(Bitmap.CompressFormat.JPEG, 80, bos)
+                        val tr = st.child("users/$uid/chat/t_$ts.jpg")
+                        tr.putBytes(bos.toByteArray(), StorageMetadata.Builder().setContentType("image/jpeg").build()).await()
+                        thumb = tr.downloadUrl.await().toString()
+                    }
+                } catch (_: Exception) {}
+                Pair(url, thumb)
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private suspend fun friendOf(uid: String): Friend? = try {
+        val d = db().collection("users").document(uid).get().await()
+        if (d.exists()) Friend(uid, d.getString("username") ?: "user", d.getString("avatarUrl")) else null
+    } catch (e: Exception) {
+        null
+    }
+
+    suspend fun avatarOf(uid: String): String? {
+        if (avatars.containsKey(uid)) return avatars[uid]
+        val a = friendOf(uid)?.avatar
+        avatars[uid] = a
+        return a
+    }
+
+    /** People you follow. */
+    suspend fun friends(): List<Friend> {
+        val me = Cloud.uid() ?: return emptyList()
+        return try {
+            db().collection("follows").whereEqualTo("follower", me).limit(40).get().await().documents
+                .mapNotNull { it.getString("following") }.mapNotNull { friendOf(it) }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    suspend fun search(prefix: String): List<Friend> {
+        val me = Cloud.uid() ?: return emptyList()
+        return try {
+            db().collection("usernames").orderBy(FieldPath.documentId()).startAt(prefix).endAt(prefix + "\uf8ff").limit(8).get().await().documents
+                .mapNotNull { it.getString("uid") }.filter { it != me }.mapNotNull { friendOf(it) }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
 }
-}
-} catch (_: Exception) {}
-return Triple(name.take(100), size, ctx.contentResolver.getType(uri) ?: "application/octet-stream")
-}
-/** Uploads any file or voice note up to 40 MB as it is. */
-suspend fun uploadRaw(ctx: Context, uri: Uri, prefix: String, name: String, mime: String, onProgress: (Float) -> Unit): String? {
-val uid = Cloud.uid() ?: return null
-return try {
-if (sizeOf(ctx, uri) > 40_000_000L) return null
-val safe = name.replace(Regex("[^A-Za-z0-9.-]"), "").takeLast(60)
-val ref = FirebaseStorage.getInstance().reference.child("users/$uid/chat/" + prefix + "" + System.currentTimeMillis() + "" + safe)
-val t = ref.putFile(uri, StorageMetadata.Builder().setContentType(mime).build())
-t.addOnProgressListener { onProgress(it.bytesTransferred.toFloat() / maxOf(1L, it.totalByteCount)) }
-t.await()
-ref.downloadUrl.await().toString()
-} catch (e: Exception) {
-null
-}
-}
-/** Uploads a photo (shrunk to 1280 px) or a video (up to 40 MB, with a picture from it). Returns the web address and the picture. */
-suspend fun uploadMedia(ctx: Context, uri: Uri, video: Boolean, onProgress: (Float) -> Unit): Pair<String, String?>? {
-val uid = Cloud.uid() ?: return null
-val st = FirebaseStorage.getInstance().reference
-return try {
-val ts = System.currentTimeMillis()
-if (!video) {
-val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, o) }
-var s = 1
-while (o.outWidth / (s * 2) >= 1280 && o.outHeight / (s * 2) >= 1280) s *= 2
-val b = ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = s }) } ?: return null
-val sc = 1280f / maxOf(b.width, b.height)
-val out = if (sc < 1f) Bitmap.createScaledBitmap(b, (b.width * sc).toInt(), (b.height * sc).toInt(), true) else b
-val bos = ByteArrayOutputStream()
-out.compress(Bitmap.CompressFormat.JPEG, 85, bos)
-val ref = st.child("users/$uid/chat/p_$ts.jpg")
-val t = ref.putBytes(bos.toByteArray(), StorageMetadata.Builder().setContentType("image/jpeg").build())
-t.addOnProgressListener { onProgress(it.bytesTransferred.toFloat() / maxOf(1L, it.totalByteCount)) }
-t.await()
-Pair(ref.downloadUrl.await().toString(), null)
-} else {
-val len = sizeOf(ctx, uri)
-if (len <= 0L || len > 40_000_000L) return null
-val ref = st.child("users/$uid/chat/v_$ts.mp4")
-val t = ref.putFile(uri, StorageMetadata.Builder().setContentType("video/mp4").build())
-t.addOnProgressListener { onProgress(it.bytesTransferred.toFloat() / maxOf(1L, it.totalByteCount)) }
-t.await()
-val url = ref.downloadUrl.await().toString()
-var thumb: String? = null
-try {
-val r = MediaMetadataRetriever()
-r.setDataSource(ctx, uri)
-val f = r.getFrameAtTime(500_000) ?: r.getFrameAtTime(0)
-r.release()
-if (f != null) {
-val sc = 360f / maxOf(f.width, f.height)
-val small = if (sc < 1f) Bitmap.createScaledBitmap(f, (f.width * sc).toInt(), (f.height * sc).toInt(), true) else f
-val bos = ByteArrayOutputStream()
-small.compress(Bitmap.CompressFormat.JPEG, 80, bos)
-val tr = st.child("users/$uid/chat/t_$ts.jpg")
-tr.putBytes(bos.toByteArray(), StorageMetadata.Builder().setContentType("image/jpeg").build()).await()
-thumb = tr.downloadUrl.await().toString()
-}
-} catch (_: Exception) {}
-Pair(url, thumb)
-}
-} catch (e: Exception) {
-null
-}
-}
-private suspend fun friendOf(uid: String): Friend? = try {
-val d = db().collection("users").document(uid).get().await()
-if (d.exists()) Friend(uid, d.getString("username") ?: "user", d.getString("avatarUrl")) else null
-} catch (e: Exception) {
-null
-}
-suspend fun avatarOf(uid: String): String? {
-if (avatars.containsKey(uid)) return avatars[uid]
-val a = friendOf(uid)?.avatar
-avatars[uid] = a
-return a
-}
-/** People you follow. */
-suspend fun friends(): List {
-val me = Cloud.uid() ?: return emptyList()
-return try {
-db().collection("follows").whereEqualTo("follower", me).limit(40).get().await().documents
-.mapNotNull { it.getString("following") }.mapNotNull { friendOf(it) }
-} catch (e: Exception) {
-emptyList()
-}
-}
-suspend fun search(prefix: String): List {
-val me = Cloud.uid() ?: return emptyList()
-return try {
-db().collection("usernames").orderBy(FieldPath.documentId()).startAt(prefix).endAt(prefix + "\uf8ff").limit(8).get().await().documents
-.mapNotNull { it.getString("uid") }.filter { it != me }.mapNotNull { friendOf(it) }
-} catch (e: Exception) {
-emptyList()
-}
-}
-}
+
 /** Sends the video you are watching to a friend. It shows in their inbox and opens from there. */
 fun sendVideoTo(vm: AppViewModel, v: Video, f: CloudChat.Friend, done: (Boolean, String) -> Unit) {
-val main = Handler(Looper.getMainLooper())
-val cid = v.cloudId
-if (cid == null) { done(false, "Only posts shared online can be sent."); return }
-CoroutineScope(Dispatchers.IO).launch {
-val ok = CloudChat.send(f.uid, f.name, vm.profile.value.name, "", Triple(cid, v.user, v.caption))
-main.post { done(ok, if (ok) "Sent to @" + f.name else "Could not send. Check your connection.") }
-}
+    val main = Handler(Looper.getMainLooper())
+    val cid = v.cloudId
+    if (cid == null) { done(false, "Only posts shared online can be sent."); return }
+    CoroutineScope(Dispatchers.IO).launch {
+        val ok = CloudChat.send(f.uid, f.name, vm.profile.value.name, "", Triple(cid, v.user, v.caption))
+        main.post { done(ok, if (ok) "Sent to @" + f.name else "Could not send. Check your connection.") }
+    }
 }
