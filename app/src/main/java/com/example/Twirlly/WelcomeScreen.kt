@@ -203,7 +203,7 @@ fun WelcomeScreen(vm: AppViewModel) {
                     }
                     TextButton(onClick = { stage = 2 }) { Text("Continue as guest", color = Color.White.copy(alpha = 0.8f)) }
                     Text(
-                        "Guest data stays on this phone only. WE ARE NOT RESPONSIBLE FOR CONTENT BEING SHARED OR BEING SHOWED IN THE APPLICATION.",
+                        "Guest and drafts data stays on this phone only. User-shared content is subject to our Terms of Service."  .",
                         color = Color.White.copy(alpha = 0.45f), fontSize = 11.sp, textAlign = TextAlign.Center
                     )
                 }
