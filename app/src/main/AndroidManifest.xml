@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <queries>
         <package android:name="com.whatsapp" />
@@ -36,18 +37,20 @@
             <data android:scheme="mailto" />
         </intent>
     </queries>
+
     <application
         android:name=".TwirllyApplication"
         android:allowBackup="false"
-        android:usesCleartextTraffic="false"
         android:icon="@mipmap/ic_launcher"
         android:label="Twirlly"
-        android:theme="@style/Theme.Twirlly">
+        android:theme="@style/Theme.Twirlly"
+        android:usesCleartextTraffic="false">
+
         <activity
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
             android:name=".MainActivity"
-            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
             android:exported="true"
+            android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -72,6 +75,7 @@
                 <data android:scheme="twirlly" android:host="u" />
             </intent-filter>
         </activity>
+
         <receiver
             android:name=".XmasWidgetReceiver"
             android:exported="true"
@@ -83,6 +87,7 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/xmas_widget_info" />
         </receiver>
+
         <activity
             android:name=".XmasConfigActivity"
             android:exported="true"
@@ -91,6 +96,7 @@
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
         </activity>
+
         <receiver
             android:name=".StoriesWidgetReceiver"
             android:exported="true"
@@ -102,6 +108,7 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/stories_widget_info" />
         </receiver>
+
         <activity
             android:name=".StoriesConfigActivity"
             android:exported="true"
@@ -110,5 +117,15 @@
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".TwirllyMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
     </application>
+
 </manifest>
