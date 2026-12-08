@@ -70,7 +70,7 @@ dependencies {
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("androidx.palette:palette-ktx:1.0.0")
     implementation("com.google.firebase:firebase-messaging-ktx:24.1.0")
-    implementation("io.ktor:ktor-server-core-jvm:2.3.12")
+
 
     // LiveKit real-time audio/video. SDK release: https://github.com/livekit/client-sdk-android/releases/tag/v2.31.0
     implementation("io.livekit:livekit-android:2.31.0")
