@@ -14,17 +14,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Check what is in the repo
+      - name: Check what to deploy
         id: what
         run: |
           ONLY="hosting"
           if [ -f functions/package.json ] && [ -f functions/index.js ]; then ONLY="$ONLY,functions"; echo "has_functions=yes" >> "$GITHUB_OUTPUT"; fi
           if [ -f firebase/firestore.rules ]; then ONLY="$ONLY,firestore:rules"; fi
-          # Storage is deployed only when the file firebase/use-storage.txt exists (create it after Storage is set up in Firebase)
+          # Storage rules go out only when the file firebase/use-storage.txt exists (add it after Storage is turned on)
           if [ -f firebase/storage.rules ] && [ -f firebase/use-storage.txt ]; then ONLY="$ONLY,storage"; fi
           echo "only=$ONLY" >> "$GITHUB_OUTPUT"
           echo "Deploying: $ONLY"
-      - name: Install functions (payments and link pages)
+      - name: Install functions (payments, link previews)
         if: steps.what.outputs.has_functions == 'yes'
         working-directory: functions
         run: npm install --no-audit --no-fund
