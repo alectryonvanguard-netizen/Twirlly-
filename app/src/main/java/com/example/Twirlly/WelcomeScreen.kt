@@ -205,7 +205,8 @@ fun WelcomeScreen(vm: AppViewModel) {
                     Text(
                         "Guest and drafts data stays on this phone only. User-shared content is subject to our Terms of Service.",
                         color = Color.White.copy(alpha = 0.45f), fontSize = 11.sp, textAlign = TextAlign.Center
-                    }  
+                    )
+                }
 
                 1 -> {
                     Text("Check your email", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
