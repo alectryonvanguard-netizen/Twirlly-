@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.tasks.await
+import io.ktor.server.response.respond
 
 /** Blocking, muting, who can message you, and reports. Saved in your account, so it follows you to a new phone. */
 object Safety {
