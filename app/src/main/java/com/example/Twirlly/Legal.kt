@@ -18,7 +18,7 @@ import androidx.compose.ui.window.DialogProperties
 // BEFORE PUBLISHING: replace the three placeholders below and have a qualified lawyer review both documents
 // for the countries where you operate (EU/UK GDPR, California CCPA, COPPA, app-store and AdMob requirements).
 const val LEGAL_ENTITY = "Twirlly"
-const val LEGAL_ADDRESS = "Postal address available on request by email"
+const val LEGAL_ADDRESS = "https://twirlly-ui-layout.netlify.app"
 const val GOVERNING_LAW = "the country where Twirlly's operator is established"
 const val SUPPORT_EMAIL = "samsungacom249@gmail.com"
 
