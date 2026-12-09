@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
@@ -38,7 +39,7 @@ object FirebaseVerification : VerificationProvider {
                 )
             ).await()
             null
-        } catch (e: Exception) { "Could not send the request. Check your connection and try again." }
+        } catch (e: Exception) { "Could not send the request. Check your internet, and that the new Firebase rules are published." }
     }
 }
 
@@ -62,10 +63,14 @@ fun VerificationDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     var status by remember { mutableStateOf("") }      // "", pending, approved, rejected
     var note by remember { mutableStateOf("") }
     var checked by remember { mutableStateOf(false) }
+    var offline by remember { mutableStateOf(false) }
+    // never stay on "Loading...": after 6 seconds show the form anyway
+    LaunchedEffect(Unit) { delay(6000); checked = true }
     DisposableEffect(Unit) {
         val uid = Cloud.uid()
         val reg = if (uid == null) null else FirebaseFirestore.getInstance().collection("verifications").document(uid).addSnapshotListener { s, e ->
-            if (e == null) { status = s?.getString("status") ?: ""; note = s?.getString("note") ?: ""; checked = true }
+            if (e != null) { offline = true; checked = true }
+            else { offline = false; status = s?.getString("status") ?: ""; note = s?.getString("note") ?: ""; checked = true }
         }
         if (uid == null) checked = true
         onDispose { reg?.remove() }
@@ -89,6 +94,7 @@ fun VerificationDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                             if (note.isNotBlank()) Text(note, color = Color.Gray, fontSize = 13.sp)
                             Spacer(Modifier.height(8.dp))
                         }
+                        if (offline) Text("Could not read your request status. Check your internet. If this keeps happening, the new Firebase rules are not published yet.", color = Color(0xFFFFB74D), fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
                         Text("Running a business or a known brand? Tell us about it. A badge shows people your account is real.", fontSize = 13.sp, color = Color.Gray)
                         Spacer(Modifier.height(10.dp))
                         OutlinedTextField(business, { business = it.take(60) }, label = { Text("Business or brand name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
