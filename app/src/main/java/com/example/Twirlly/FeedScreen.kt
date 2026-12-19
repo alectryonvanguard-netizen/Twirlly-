@@ -77,6 +77,7 @@ fun FeedScreen(vm: AppViewModel, onOpenProfile: () -> Unit, onUser: (Video) -> U
     val list = if (forYou) covers else covers.filter { it.user in following }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
+        PushHost()
         FeedPager(vm, list, 0, null, onOpenProfile, onUser, paused, ads = true)
         if (!ClearDisplay.on) Row(
             Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp),
@@ -322,6 +323,8 @@ fun VideoPage(v: Video, active: Boolean, vm: AppViewModel, onUser: (Video) -> Un
                 Spacer(Modifier.height(6.dp))
             }
             Text("@${v.user}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            val isAi by produceState(false, v.cloudId) { value = v.cloudId?.let { AiLabel.isAi(it) } ?: false }
+            if (isAi) { Spacer(Modifier.height(4.dp)); AiTag() }
             Spacer(Modifier.height(6.dp))
             Text(v.caption, color = Color.White, maxLines = 3, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(8.dp))
