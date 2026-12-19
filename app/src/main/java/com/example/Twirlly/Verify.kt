@@ -39,7 +39,7 @@ object FirebaseVerification : VerificationProvider {
                 )
             ).await()
             null
-        } catch (e: Exception) { "Could not send the request. Check your internet, and that the new Firebase rules are published." }
+        } catch (e: Exception) { "We could not send your request. Please check your internet and try again." }
     }
 }
 
@@ -94,7 +94,7 @@ fun VerificationDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                             if (note.isNotBlank()) Text(note, color = Color.Gray, fontSize = 13.sp)
                             Spacer(Modifier.height(8.dp))
                         }
-                        if (offline) Text("Could not read your request status. Check your internet. If this keeps happening, the new Firebase rules are not published yet.", color = Color(0xFFFFB74D), fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+                        if (offline) Text("We could not check your request right now. Please check your internet and try again.", color = Color(0xFFFFB74D), fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
                         Text("Running a business or a known brand? Tell us about it. A badge shows people your account is real.", fontSize = 13.sp, color = Color.Gray)
                         Spacer(Modifier.height(10.dp))
                         OutlinedTextField(business, { business = it.take(60) }, label = { Text("Business or brand name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
