@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -55,7 +56,7 @@ private val SHARE_APPS = listOf(
 )
 
 private val REPORT_REASONS = listOf(
-    "Spam or scam", "Nudity or sexual content", "Violence or dangerous acts", "Hate or harassment",
+    "Spam or scam", "Nudity or sexual content", "Violence or dangerous acts", "Hate or harassment", "AI content that is not labeled",
     "False information", "Copyright or stolen content", "Self-harm or suicide", "Something else"
 )
 
@@ -149,7 +150,12 @@ fun ShareSheet(v: Video, vm: AppViewModel, onDismiss: () -> Unit) {
         return
     }
 
+    val aiOn by produceState(false, v.cloudId) { value = v.cloudId?.let { AiLabel.isAi(it) } ?: false }
     val actions = ArrayList<Act>()
+    val myCid = v.cloudId
+    if (v.local && myCid != null) actions.add(Act(Icons.Default.AutoAwesome, if (aiOn) "Remove AI label" else "Mark as AI-generated") {
+        AiLabel.set(myCid, !aiOn); toast(if (aiOn) "AI label removed" else "Labeled as AI-generated"); onDismiss()
+    })
     actions.add(Act(Icons.Default.Send, "Send to friend") { friendOpen = true })
     if (v.project != null) actions.add(Act(Icons.Default.Fullscreen, "Clear display") { ClearDisplay.on = true; onDismiss() })
     actions.add(Act(Icons.Default.Link, "Copy link") {
