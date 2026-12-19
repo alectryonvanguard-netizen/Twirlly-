@@ -1,6 +1,9 @@
 package com.example.twirlly
 
 import android.Manifest
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Settings
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
@@ -109,7 +112,8 @@ fun InboxScreen(vm: AppViewModel, onOpen: (List<Long>, Int) -> Unit) {
     val ctx = LocalContext.current
     val events by vm.events.collectAsState()
     val videos by vm.videos.collectAsState()
-    val chats by CloudChat.chats.collectAsState()
+    val allChats by CloudChat.chats.collectAsState()
+    val blockedList by Safety.blocked.collectAsState()
     var tab by remember { mutableIntStateOf(0) }
     var chat by remember { mutableStateOf<CloudChat.Chat?>(null) }
     var picker by remember { mutableStateOf(false) }
@@ -117,10 +121,16 @@ fun InboxScreen(vm: AppViewModel, onOpen: (List<Long>, Int) -> Unit) {
     val visited = remember { mutableSetOf<Int>() }
     val eventsNow by rememberUpdatedState(events)
     val me = Cloud.uid() ?: ""
+    val blockedIds = blockedList.map { it.uid }.toSet()
+    val chats = allChats.filter { it.otherUid !in blockedIds && it.status != "declined" && (it.status != "request" || it.requestedBy == me) }
+    val requests = allChats.filter { it.otherUid !in blockedIds && it.status == "request" && it.requestedBy != me }
+    var showRequests by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    var showCommunities by remember { mutableStateOf(false) }
     val notice by RemoteContent.notice.collectAsState()
     val noticeNow by rememberUpdatedState(notice)
     LaunchedEffect(Unit) { RemoteContent.load(ctx); RemoteContent.refresh(ctx) }
-    LaunchedEffect(me) { if (me.isNotEmpty()) CloudChat.start() }
+    LaunchedEffect(me) { if (me.isNotEmpty()) { CloudChat.start(); Safety.start() } }
     LaunchedEffect(tab) { visited.add(tab) }
     // what you looked at is marked as read when you leave
     DisposableEffect(Unit) {
@@ -140,10 +150,14 @@ fun InboxScreen(vm: AppViewModel, onOpen: (List<Long>, Int) -> Unit) {
 
     val openChat = chat
     if (openChat != null) { ChatView(openChat, vm, onBack = { chat = null }, onOpen = onOpen); return }
+    if (showCommunities) { CommunitiesScreen(vm, onBack = { showCommunities = false }, onOpen = onOpen); return }
+    if (showRequests) { RequestsScreen(requests, onBack = { showRequests = false }, onOpenChat = { chat = it; showRequests = false }); return }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Inbox", fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            IconButton(onClick = { showCommunities = true }) { Icon(Icons.Default.Groups, "Communities and groups") }
+            IconButton(onClick = { showSettings = true }) { Icon(Icons.Default.Settings, "Notifications and safety") }
             TextButton(onClick = {
                 when (tab) {
                     0 -> chats.filter { it.lastFrom != me && it.lastAt > it.myRead }.forEach { CloudChat.markRead(it.id) }
@@ -167,6 +181,13 @@ fun InboxScreen(vm: AppViewModel, onOpen: (List<Long>, Int) -> Unit) {
                 ) {
                     Icon(Icons.Default.Edit, null, tint = Color.White)
                     Text("  New message", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+                if (requests.isNotEmpty()) Row(
+                    Modifier.fillMaxWidth().clickable { showRequests = true }.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Message requests", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text(requests.size.toString(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.clip(CircleShape).background(Color(0xFFFF2D87)).padding(horizontal = 9.dp, vertical = 2.dp))
                 }
                 if (chats.isEmpty()) Text("No messages yet. Message a friend, or send them a video from the share button.", color = Color.Gray, modifier = Modifier.padding(24.dp))
                 LazyColumn(Modifier.weight(1f)) {
@@ -224,6 +245,7 @@ fun InboxScreen(vm: AppViewModel, onOpen: (List<Long>, Int) -> Unit) {
             }
         }
     }
+    if (showSettings) NotificationSettingsDialog { showSettings = false }
     if (picker) FriendPickerSheet(onDismiss = { picker = false }) { f ->
         picker = false
         chat = CloudChat.Chat(CloudChat.chatId(me, f.uid), f.uid, f.name, "", 0L, "", 0L, 0L)
@@ -319,6 +341,7 @@ private fun ChatView(chat: CloudChat.Chat, vm: AppViewModel, onBack: () -> Unit,
     var panel by remember { mutableIntStateOf(0) }          // 0 closed, 1 stickers / GIFs / emoji
     var pack by remember { mutableIntStateOf(0) }           // 0..packs-1 stickers, then GIFs, then emoji keyboard
     var up by remember { mutableFloatStateOf(-1f) }         // upload progress, -1 = none
+    var replyTo by remember { mutableStateOf<CloudChat.Msg?>(null) }
     var plus by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf<CloudChat.Msg?>(null) }
     var viewImage by remember { mutableStateOf<String?>(null) }
@@ -333,6 +356,9 @@ private fun ChatView(chat: CloudChat.Chat, vm: AppViewModel, onBack: () -> Unit,
     var themed by remember { mutableStateOf<ChatColors?>(null) }
     var themeEpoch by remember { mutableIntStateOf(0) }
     var themeMenu by remember { mutableStateOf(false) }
+    var safetyMenu by remember { mutableStateOf(false) }
+    var showReport by remember { mutableStateOf(false) }
+    val mutedSet by Safety.muted.collectAsState()
     var themeShare by remember { mutableStateOf(true) }
     val defaultText = MaterialTheme.colorScheme.onBackground
     val cc = themed ?: ChatColors.default(defaultText)
@@ -353,8 +379,11 @@ private fun ChatView(chat: CloudChat.Chat, vm: AppViewModel, onBack: () -> Unit,
     val gifTab = CHAT_STICKER_PACKS.size
     fun toast(t: String) = Toast.makeText(ctx, t, Toast.LENGTH_SHORT).show()
     suspend fun deliver(kind: String, text: String = "", media: String? = null, thumb: String? = null, sticker: String? = null, name: String? = null, size: Long = 0L, dur: Long = 0L) {
-        val ok = CloudChat.send(chat.otherUid, chat.otherName, profile.name, text, null, kind, media, thumb, sticker, name, size, dur)
-        if (ok) epoch++ else toast("Could not send")
+        val rt = replyTo
+        val ok = CloudChat.send(chat.otherUid, chat.otherName, profile.name, text, null, kind, media, thumb, sticker, name, size, dur,
+            rt?.let { if (it.from == me) "You" else chat.otherName }, rt?.let { it.text.ifBlank { "[" + it.kind + "]" } })
+        if (ok) replyTo = null
+        if (ok) epoch++ else toast(CloudChat.lastError.ifBlank { "Could not send" })
     }
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u ->
         if (u != null) scope.launch {
@@ -434,6 +463,14 @@ private fun ChatView(chat: CloudChat.Chat, vm: AppViewModel, onBack: () -> Unit,
             Avatar(av, chat.otherName, 38.dp)
             Text("  @" + chat.otherName, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = cc.text, modifier = Modifier.weight(1f))
             Box {
+                IconButton(onClick = { safetyMenu = true }) { Icon(Icons.Default.MoreVert, "More", tint = cc.text) }
+                DropdownMenu(expanded = safetyMenu, onDismissRequest = { safetyMenu = false }) {
+                    DropdownMenuItem(text = { Text(if (chat.id in mutedSet) "🔔  Unmute notifications" else "🔕  Mute notifications") }, onClick = { safetyMenu = false; Safety.mute(chat.id, chat.id !in mutedSet) })
+                    DropdownMenuItem(text = { Text("🚫  Block @" + chat.otherName) }, onClick = { safetyMenu = false; Safety.block(chat.otherUid, chat.otherName); Toast.makeText(ctx, "Blocked @" + chat.otherName, Toast.LENGTH_SHORT).show(); onBack() })
+                    DropdownMenuItem(text = { Text("⚠️  Report") }, onClick = { safetyMenu = false; showReport = true })
+                }
+            }
+            Box {
                 IconButton(onClick = { themeMenu = true }) { Icon(Icons.Default.Palette, "Chat theme", tint = cc.text) }
                 DropdownMenu(expanded = themeMenu, onDismissRequest = { themeMenu = false }) {
                     DropdownMenuItem(text = { Text("🖼  Photo theme for both of us") }, onClick = { themeMenu = false; themeShare = true; pickTheme.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
@@ -443,7 +480,6 @@ private fun ChatView(chat: CloudChat.Chat, vm: AppViewModel, onBack: () -> Unit,
                 }
             }
         }
-        if (msgs.isEmpty()) Text("🔒 Messages are encrypted on their way and stored securely. They are not end-to-end encrypted.", color = cc.sub, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
         LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(msgs, key = { it.id }) { m ->
                 val mine = m.from == me
@@ -472,6 +508,7 @@ private fun ChatView(chat: CloudChat.Chat, vm: AppViewModel, onBack: () -> Unit,
                             )
                             .padding(if (media) PaddingValues(4.dp) else PaddingValues(horizontal = 14.dp, vertical = 9.dp))
                     ) {
+                        if (m.replyText != null) Text("↩ " + (m.replyName ?: "") + ": " + m.replyText, fontSize = 11.sp, color = fg.copy(alpha = 0.7f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (m.postId != null) {
                             Text("🎬 Video from @" + m.postUser, color = fg, fontWeight = FontWeight.Bold)
                             Text("Tap to watch", fontSize = 12.sp, color = if (mine) Color(0xCCFFFFFF) else Color.Gray)
@@ -501,6 +538,12 @@ private fun ChatView(chat: CloudChat.Chat, vm: AppViewModel, onBack: () -> Unit,
                         if (mine) Text("  " + (if (otherRead >= m.at) "✓✓" else "✓"), fontSize = 10.sp, color = if (otherRead >= m.at) Color(0xFF4FC3F7) else cc.sub)
                     }
                 }
+            }
+        }
+        replyTo?.let { rt ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Replying: " + rt.text.ifBlank { "[" + rt.kind + "]" }, fontSize = 12.sp, color = cc.sub, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                TextButton(onClick = { replyTo = null }) { Text("✕") }
             }
         }
         if (up >= 0f) LinearProgressIndicator(progress = { up }, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp), color = Color(0xFFFF2D87))
@@ -558,6 +601,11 @@ private fun ChatView(chat: CloudChat.Chat, vm: AppViewModel, onBack: () -> Unit,
         }
     }
     }
+    if (showReport) ReportDialog("Report @" + chat.otherName, onDismiss = { showReport = false }) { reason ->
+        showReport = false
+        Safety.report("user", chat.otherUid, chat.otherName, reason, chatId = chat.id, context = msgs.takeLast(6).map { (if (it.from == me) "me: " else "them: ") + it.text.ifBlank { "[" + it.kind + "]" } })
+        Toast.makeText(ctx, "Thank you. We will review it.", Toast.LENGTH_SHORT).show()
+    }
     menu?.let { m ->
         AlertDialog(
             onDismissRequest = { menu = null },
@@ -570,6 +618,8 @@ private fun ChatView(chat: CloudChat.Chat, vm: AppViewModel, onBack: () -> Unit,
                             Text(e, fontSize = 28.sp, modifier = Modifier.clickable { CloudChat.react(chat.id, m.id, if (m.reactions[me] == e) null else e); menu = null })
                         }
                     }
+                    if (m.text.isNotBlank()) TextButton(onClick = { val tx = m.text; menu = null; scope.launch { val t = translateText(ctx, tx, AppLang.get(ctx)); Toast.makeText(ctx, t ?: "Already in your language", Toast.LENGTH_LONG).show() } }) { Text("🌐  Translate") }
+                    TextButton(onClick = { replyTo = m; menu = null }) { Text("↩  Reply") }
                     if (m.from == me) TextButton(onClick = { CloudChat.deleteMsg(chat.id, m.id); menu = null }) { Text("Delete for everyone", color = Color(0xFFFF6B6B)) }
                 }
             }
@@ -605,7 +655,7 @@ fun FriendPickerSheet(onDismiss: () -> Unit, onPick: (CloudChat.Friend) -> Unit)
     var busy by remember { mutableStateOf(true) }
     LaunchedEffect(q) {
         busy = true
-        list = if (q.trim().length >= 2) CloudChat.search(q.trim().lowercase().removePrefix("@")) else CloudChat.friends()
+        list = (if (q.trim().length >= 2) CloudChat.search(q.trim().lowercase().removePrefix("@")) else CloudChat.friends()).filter { it.uid !in Safety.blockedUids }
         busy = false
     }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color(0xFF1A1A1A)) {
@@ -618,7 +668,7 @@ fun FriendPickerSheet(onDismiss: () -> Unit, onPick: (CloudChat.Friend) -> Unit)
                 items(list, key = { it.uid }) { f ->
                     Row(Modifier.fillMaxWidth().clickable { onPick(f) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Avatar(f.avatar, f.name, 42.dp)
-                        Text("  @" + f.name, color = Color.White, fontWeight = FontWeight.Medium)
+                        Text("  @" + f.name + (if (f.mutual) "  ·  friends" else ""), color = Color.White, fontWeight = FontWeight.Medium)
                     }
                 }
             }
