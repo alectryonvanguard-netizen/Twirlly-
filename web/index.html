@@ -78,6 +78,7 @@ html,body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent;-webk
 .icn{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
 #nav a.item span{line-height:1}
 .mlogo{display:none;align-items:center;gap:8px;font-size:19px}
+.aitag{background:#7b2ff7;color:#fff;font-size:11px;font-weight:700;padding:2px 8px;border-radius:50px;margin-left:6px}
 .adtag{background:#fff;color:#111;font-size:11px;font-weight:800;padding:2px 8px;border-radius:50px}
 .lite{font-size:10px;font-weight:800;background:var(--grad);color:#fff;padding:2px 7px;border-radius:50px;margin-left:6px;vertical-align:middle}
 .coin{font-size:13px;color:var(--dim)}
@@ -137,7 +138,7 @@ const auth = getAuth(app), db = getFirestore(app), storage = getStorage(app);
 // ---- your app: change these when the app is on Google Play ----
 const PKG = "com.example.twirlly";
 const PLAY_URL = "";                  // https://play.google.com/store/apps/details?id=YOUR.PACKAGE
-const SUPPORT = "alectryonvanguard@gmail.com";
+const SUPPORT = "samsangacom249@gmail.com";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -358,7 +359,7 @@ const ps = (d) => { try { return JSON.parse(d.project || "{}"); } catch (e) { re
 function reelHtml(d) {
   const p = d.data ? d.data() : d; const id = d.id;
   return `<div class="reel" data-id="${id}" data-uid="${esc(p.uid)}" style="position:relative"><div class="box"><div class="st"><div class="poster" style="${safeUrl(p.cover) ? `background-image:url('${safeUrl(p.cover)}')` : ""}">▶</div></div>
-    <div class="cap"><a href="/u/${esc(p.username)}" data-link><b>@${esc(p.username)}</b></a>${p.seriesTitle ? ` <span class="dim">· ${esc(p.seriesTitle)} ep ${p.episodeNo || 1}</span>` : ""}<div>${linkify(p.caption || "")}</div><small>♫ ${esc(p.music || "Original sound")}</small></div></div>
+    <div class="cap"><a href="/u/${esc(p.username)}" data-link><b>@${esc(p.username)}</b></a>${p.ai ? ` <span class="aitag">✨ AI-generated</span>` : ""}${p.seriesTitle ? ` <span class="dim">· ${esc(p.seriesTitle)} ep ${p.episodeNo || 1}</span>` : ""}<div>${linkify(p.caption || "")}</div><small>♫ ${esc(p.music || "Original sound")}</small></div></div>
     <div class="rail"><a href="/u/${esc(p.username)}" data-link>${avatar("", p.username)}</a>
       <button data-a="like"><span class="ic">❤</span><span class="n">${p.likesCount || 0}</span></button>
       <button data-a="cm"><span class="ic">💬</span><span>${p.commentsCount || 0}</span></button>
@@ -475,7 +476,7 @@ async function openComments(id, ownerUid) {
   });
 }
 
-const card = (d) => { const p = d.data ? d.data() : d; return `<a class="card" href="/v/${d.id}" data-link><div class="cv" style="${safeUrl(p.cover) ? `background-image:url('${safeUrl(p.cover)}')` : ""}"></div><div class="in"><b>@${esc(p.username)}</b><small>${esc((p.caption || "").slice(0, 70))}</small><br><small>❤ ${p.likesCount || 0} · 💬 ${p.commentsCount || 0}</small></div></a>`; };
+const card = (d) => { const p = d.data ? d.data() : d; return `<a class="card" href="/v/${d.id}" data-link><div class="cv" style="${safeUrl(p.cover) ? `background-image:url('${safeUrl(p.cover)}')` : ""}"></div><div class="in"><b>@${esc(p.username)}</b>${p.ai ? `<span class="aitag">AI</span>` : ""}<small>${esc((p.caption || "").slice(0, 70))}</small><br><small>❤ ${p.likesCount || 0} · 💬 ${p.commentsCount || 0}</small></div></a>`; };
 const needSign = (t) => { view.innerHTML = `<div class="hero"><h1>${t}</h1><p>Sign in with your Twirlly account to see it.</p><button class="btn" id="hi">Sign in or create an account</button></div>`; $("#hi").onclick = authModal; };
 const notBlocked = (d) => !(APP?.blocked || []).includes((d.data ? d.data() : d).username);
 
@@ -593,12 +594,16 @@ async function postPage(id) {
   if (!snap || !snap.exists()) { view.innerHTML = `<div class="hero"><h1>Post not found</h1><p>It may have been deleted.</p></div>`; return; }
   const p = snap.data();
   view.innerHTML = `<div class="post"><div style="height:min(76dvh,720px);aspect-ratio:9/16;max-width:100%;margin:auto"><div class="st" id="stage"></div></div><div>
-    <div class="row"><a href="/u/${esc(p.username)}" data-link class="row">${avatar("", p.username)}<b>@${esc(p.username)}</b></a><span class="dim">${esc(p.seriesTitle ? "· " + p.seriesTitle + " ep " + (p.episodeNo || 1) : "")}</span></div>
+    <div class="row"><a href="/u/${esc(p.username)}" data-link class="row">${avatar("", p.username)}<b>@${esc(p.username)}</b></a>${p.ai ? `<span class="aitag">✨ AI-generated</span>` : ""}<span class="dim">${esc(p.seriesTitle ? "· " + p.seriesTitle + " ep " + (p.episodeNo || 1) : "")}</span></div>
     <p>${linkify(p.caption || "")}</p><p class="dim">♫ ${esc(p.music || "Original sound")}</p>
-    <div class="row"><button class="btn ghost small" id="like">❤ <span id="lc">${p.likesCount || 0}</span></button><button class="btn ghost small" id="cm">💬 ${p.commentsCount || 0}</button><button class="btn ghost small" id="share">Copy link</button>${me && p.uid === me.uid ? `<button class="btn ghost small" id="del">Delete post</button>` : ""}${isIOS ? "" : `<a class="btn small" href="${appLink("/v/" + id)}">Open in the app</a>`}</div>
+    <div class="row"><button class="btn ghost small" id="like">❤ <span id="lc">${p.likesCount || 0}</span></button><button class="btn ghost small" id="cm">💬 ${p.commentsCount || 0}</button><button class="btn ghost small" id="share">Copy link</button>${me && (p.uid === me.uid || ADMINS.includes((me.email || "").toLowerCase())) ? `<button class="btn ghost small" id="aitog">${p.ai ? "Remove AI label" : "Mark as AI-generated"}</button>` : ""}${me && p.uid === me.uid ? `<button class="btn ghost small" id="del">Delete post</button>` : ""}${isIOS ? "" : `<a class="btn small" href="${appLink("/v/" + id)}">Open in the app</a>`}</div>
     <p class="dim" style="font-size:13px">${isIOS ? "Creating videos and LIVE are in the Android app for now." : "Create, edit and go LIVE in the Twirlly app."}</p></div></div>`;
   player = mountPlayer($("#stage"), ps(p));
   $("#share").onclick = () => { navigator.clipboard?.writeText(location.href); $("#share").textContent = "Copied"; };
+  $("#aitog")?.addEventListener("click", async () => {
+    const team = ADMINS.includes((me.email || "").toLowerCase()) && p.uid !== me.uid;
+    try { await updateDoc(doc(db, "posts", id), { ai: !p.ai, aiBy: team ? "team" : "creator" }); p.ai = !p.ai; $("#aitog").textContent = p.ai ? "Remove AI label" : "Mark as AI-generated"; } catch (e) { alert("You cannot change this label."); }
+  });
   $("#del")?.addEventListener("click", async () => {
     if (!confirm("Delete this post for good?")) return;
     try {
@@ -709,6 +714,35 @@ async function coverOf(file, isVideo) {
   return new Promise((r) => c.toBlob(r, "image/jpeg", 0.82));
 }
 const ADMINS = ["alectryonvanguard@gmail.com"];
+async function verifyAdminPage() {
+  if (!canRead()) return needSign("Badge requests");
+  if (!ADMINS.includes((me.email || "").toLowerCase())) { view.innerHTML = `<div class="hero"><h1>Not allowed</h1></div>`; return; }
+  view.innerHTML = SKEL;
+  let rows = []; try { rows = (await getDocs(query(collection(db, "verifications"), where("status", "==", "pending"), limit(100)))).docs.map((d) => ({ id: d.id, ...d.data() })); } catch (e) {}
+  view.innerHTML = `<div class="pad" style="max-width:760px"><div class="row"><h2 style="margin:0;flex:1">Badge requests <span class="lite">ADMIN</span></h2><a href="/admin" data-link class="btn ghost small">Updates</a></div>
+    ${rows.length ? rows.map((r) => `<div class="set"><div><b>${esc(r.name || "")}</b> · ${esc(r.category || "")} · <a href="/u/${esc(r.username || "")}" data-link>@${esc(r.username || "")}</a></div>
+      <div class="dim" style="font-size:13px;margin:4px 0">${r.link ? `<a href="${esc(r.link)}" target="_blank" rel="noopener">${esc(r.link)}</a><br>` : ""}${esc(r.reason || "")}</div>
+      <div class="row"><button class="btn small" data-ap="${r.id}">Approve</button><button class="btn ghost small" data-rj="${r.id}">Reject</button></div></div>`).join("") : `<p class="dim">No pending requests.</p>`}</div>`;
+  view.querySelectorAll("[data-ap]").forEach((b) => (b.onclick = async () => { try { const b2 = writeBatch(db); b2.update(doc(db, "verifications", b.dataset.ap), { status: "approved" }); b2.update(doc(db, "users", b.dataset.ap), { verified: true }); await b2.commit(); verifyAdminPage(); } catch (e) { alert("Could not approve."); } }));
+  view.querySelectorAll("[data-rj]").forEach((b) => (b.onclick = async () => { const note = prompt("Reason to show the person (optional)") || ""; try { await updateDoc(doc(db, "verifications", b.dataset.rj), { status: "rejected", note }); verifyAdminPage(); } catch (e) { alert("Could not reject."); } }));
+}
+async function reportsAdminPage() {
+  if (!canRead()) return needSign("Reports");
+  if (!ADMINS.includes((me.email || "").toLowerCase())) { view.innerHTML = `<div class="hero"><h1>Not allowed</h1><p>This page is only for the Twirlly owner.</p></div>`; return; }
+  view.innerHTML = SKEL;
+  let rows = []; try { rows = (await getDocs(query(collection(db, "reports"), limit(100)))).docs.map((d) => ({ id: d.id, ...d.data() })); } catch (e) {}
+  const ts = (r) => (r.at?.seconds || r.createdAt?.seconds || 0);
+  rows.sort((a, b) => ts(b) - ts(a));
+  const skip = ["id", "at", "createdAt", "reason", "kind", "type", "status", "context"];
+  view.innerHTML = `<div class="pad" style="max-width:760px"><div class="row"><h2 style="margin:0;flex:1">Reports <span class="lite">ADMIN</span></h2><a href="/admin" data-link class="btn ghost small">Updates</a><a href="/admin/ads" data-link class="btn ghost small">Ads</a></div>
+    ${rows.length ? rows.map((r) => `<div class="set"><div><b>${esc(r.kind || r.type || "report")}</b> · ${esc(r.reason || "")} <span class="dim">${r.status === "done" ? "· reviewed" : "· open"}</span></div>
+      <div class="dim" style="font-size:13px;margin:4px 0">${Object.entries(r).filter(([k]) => !skip.includes(k)).map(([k, v]) => `${esc(k)}: ${esc(typeof v === "object" ? JSON.stringify(v) : v)}`).join("<br>")}</div>
+      ${(r.context || []).length ? `<div style="margin:6px 0;padding:8px;background:var(--card2);border-radius:10px;font-size:13px">${r.context.map((x) => esc(x)).join("<br>")}</div>` : ""}
+      <div class="row">${r.postId ? `<a class="btn ghost small" href="/v/${esc(r.postId)}" data-link>Open post</a><button class="btn ghost small" data-ai="${esc(r.postId)}">Label as AI</button><button class="btn ghost small" data-dp="${esc(r.postId)}">Delete post</button>` : ""}${r.status === "done" ? "" : `<button class="btn small" data-ok="${r.id}">Mark reviewed</button>`}</div></div>`).join("") : `<p class="dim">No reports.</p>`}</div>`;
+  view.querySelectorAll("[data-ok]").forEach((b) => (b.onclick = async () => { await updateDoc(doc(db, "reports", b.dataset.ok), { status: "done" }); reportsAdminPage(); }));
+  view.querySelectorAll("[data-ai]").forEach((b) => (b.onclick = async () => { try { await updateDoc(doc(db, "posts", b.dataset.ai), { ai: true, aiBy: "team" }); b.textContent = "Labeled"; } catch (e) { alert("Could not label."); } }));
+  view.querySelectorAll("[data-dp]").forEach((b) => (b.onclick = async () => { if (!confirm("Delete this post for good?")) return; try { await deleteDoc(doc(db, "posts", b.dataset.dp)); b.textContent = "Deleted"; } catch (e) { alert("Could not delete."); } }));
+}
 async function adsAdminPage() {
   if (!canRead()) return needSign("Ads");
   if (!ADMINS.includes((me.email || "").toLowerCase())) { view.innerHTML = `<div class="hero"><h1>Not allowed</h1><p>This page is only for the Twirlly owner.</p></div>`; return; }
@@ -777,7 +811,7 @@ async function adminPage() {
   let cfg = {}; try { const d = await getDoc(doc(db, "config", "notices")); cfg = d.exists() ? d.data() : {}; } catch (e) {}
   const SLOTS = [["sleep", "Time to sleep screen"], ["break", "Time for a break screen"], ["notice", "Notice (inside every inbox, and as a pop-up)"]];
   view.innerHTML = `<div class="pad" style="max-width:680px"><h2 style="margin-top:0">Twirlly updates <span class="lite">ADMIN</span></h2>
-    <div class="row"><a href="/admin/ads" data-link class="btn small">Manage ads</a></div><p class="dim">Users see this inside the app without installing an update. To change a photo or video, choose a new file and press Publish. The old file is removed. Photo up to 5 MB, or a video up to 60 seconds and 40 MB.</p>` +
+    <div class="row"><a href="/admin/ads" data-link class="btn small">Manage ads</a><a href="/admin/reports" data-link class="btn small">Reports</a><a href="/admin/verify" data-link class="btn small">Badge requests</a></div><p class="dim">Users see this inside the app without installing an update. To change a photo or video, choose a new file and press Publish. The old file is removed. Photo up to 5 MB, or a video up to 60 seconds and 40 MB.</p>` +
     SLOTS.map(([k, n]) => { const c = cfg[k] || {}; return `<div class="set" data-slot="${k}"><h3>${n}</h3>
       <p class="dim">${c.url ? `Now: ${esc(c.type || "image")} · ${c.active === false ? "OFF" : "ON"} · <a href="${safeUrl(c.url)}" target="_blank" rel="noopener">preview</a>` : "Nothing set yet"}</p>
       <input type="file" accept="image/*,video/*" class="f">
@@ -822,6 +856,7 @@ async function createPage() {
       <h3 style="margin:10px 0 6px">Filter</h3><div class="row" id="flt">${LITE_FILTERS.map((n, i) => `<button class="btn small ${i ? "ghost" : ""}" data-f="${i}">${n}</button>`).join("")}</div>
       <h3 style="margin:14px 0 6px">Text on top</h3><input class="tx" id="tt" placeholder="Text on the video (optional)" maxlength="60">
       <div class="row"><span class="dim">Colour</span><input type="color" id="tc" value="#ffffff"><span class="dim">Place</span><select class="tx" id="tp" style="width:auto;margin:0"><option value="0.15">Top</option><option value="0.5" selected>Middle</option><option value="0.85">Bottom</option></select></div>
+      <label class="row" style="margin:12px 0"><input type="checkbox" id="aiflag"> <span>This is AI-generated or AI-edited (required if it looks real)</span></label>
       <h3 style="margin:14px 0 6px">Caption</h3><textarea class="tx" id="cp" placeholder="Write a caption... #hashtags" maxlength="600" rows="3"></textarea>
       <input class="tx" id="mu" placeholder="Music name (optional)" maxlength="60">
       <div id="pg" style="height:8px;background:var(--card2);border-radius:9px;margin:10px 0;display:none"><div id="pb" style="height:8px;width:0;background:var(--grad);border-radius:9px"></div></div>
@@ -859,7 +894,7 @@ async function createPage() {
       }
       const cb = await coverOf(files[0], isVideo), cover = cb ? await uploadTo(cb, `users/${uid}/media/${pid}_cover.jpg`, "image/jpeg", () => {}) : "";
       const layers = textStr ? [{ text: textStr, emoji: false, color: (0xff000000 | parseInt(color.slice(1), 16)) | 0, size: 0.08, font: 0, bold: true, bg: false, st: 1, start: 0, end: ms, tr: { x: 0.5, y: pos, s: 1, r: 0 } }] : [];
-      await setDoc(doc(db, "posts", pid), { uid, username: myProfile.username, caption: $("#cp").value.trim(), music: $("#mu").value.trim() || "Original sound", project: JSON.stringify({ clips, layers, audios: [] }), cover, likesCount: 0, commentsCount: 0, createdAt: serverTimestamp(), episodeNo: 1 });
+      await setDoc(doc(db, "posts", pid), { uid, username: myProfile.username, caption: $("#cp").value.trim(), music: $("#mu").value.trim() || "Original sound", project: JSON.stringify({ clips, layers, audios: [] }), cover, ai: $("#aiflag").checked, aiBy: "creator", likesCount: 0, commentsCount: 0, createdAt: serverTimestamp(), episodeNo: 1 });
       history.pushState({}, "", "/v/" + pid); route();
     } catch (err) { $("#go").disabled = false; $("#cm2").textContent = "Could not post. Check your connection and that Storage is turned on, then try again."; }
   };
@@ -873,7 +908,7 @@ const LEGAL = {
 <h2>Your control</h2><p>Edit your profile, export your data and delete your account in the app (Settings). Deleting removes your account, username, profile and everything saved online. See <a href="/delete-account" data-link>delete account</a>.</p>
 <h2>Children</h2><p>Not for children under 13.</p><h2>Changes</h2><p>We may update this policy; the latest version is on this page.</p>`],
   terms: ["Terms of service", `<p>By using Twirlly or Twali you agree to these terms. You must be 13 or older.</p><h2>Your content</h2><p>You own what you post and are responsible for having the right to use it. Do not post illegal, hateful, harassing, violent or sexual content involving minors, or other people's work without permission.</p>
-<h2>Use</h2><p>Personal use only. Do not copy, reverse engineer or attack the service. We may remove content or accounts that break these rules.</p><h2>Premium and coins</h2><p>Payments are handled by Google Play and checked by our server. Refunds follow Google Play rules.</p>
+<h2>AI-generated content</h2><p>Videos, photos or sounds that were made or changed by AI and could look real must be labeled as AI-generated. You can add the label yourself, and the team can add it too. Removing a label the team added, or repeatedly posting unlabeled AI content, can lead to removal of the content or the account.</p><h2>Use</h2><p>Personal use only. Do not copy, reverse engineer or attack the service. We may remove content or accounts that break these rules.</p><h2>Premium and coins</h2><p>Payments are handled by Google Play and checked by our server. Refunds follow Google Play rules.</p>
 <h2>No warranty</h2><p>The service is provided as is. To the extent allowed by law we are not liable for indirect losses.</p><p>Contact: ${SUPPORT}</p>`],
   "delete-account": ["Delete your account", `<p>You can delete your Twirlly / Twali account and all data saved online:</p><ol><li>Open the Twirlly app, go to <b>Settings &gt; Delete my account</b>, and confirm with your password or Google account.</li><li>Or email <a href="mailto:${SUPPORT}?subject=Delete%20my%20Twirlly%20account">${SUPPORT}</a> from the email address of your account with the subject "Delete my Twirlly account". We confirm and delete it.</li></ol>
 <p>What is deleted: your account, username, profile, posts, comments, likes, follows, drafts, settings and saved data. Purchase records may be kept as required by law.</p>`],
@@ -893,7 +928,7 @@ function route() {
   if (p0 === "library") return libraryPage();
   if (p0 === "rewards") return rewardsPage();
   if (p0 === "create") return createPage();
-  if (p0 === "admin") return parts[1] === "ads" ? adsAdminPage() : adminPage();
+  if (p0 === "admin") return parts[1] === "ads" ? adsAdminPage() : parts[1] === "reports" ? reportsAdminPage() : parts[1] === "verify" ? verifyAdminPage() : adminPage();
   if (p0 === "settings") return settingsPage();
   if (LEGAL[p0]) return legalPage(p0);
   return homePage(false);
