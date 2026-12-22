@@ -85,9 +85,7 @@ fun FeedScreen(vm: AppViewModel, onOpenProfile: () -> Unit, onUser: (Video) -> U
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         PushHost()
         FeedPager(vm, list, 0, null, onOpenProfile, onUser, paused, ads = Features.on("ads", flags), onApps = if (Features.on("miniapps", flags)) ({ showHub = true }) else null)
-        if (showHub) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            MiniAppsScreen(vm, onClose = { showHub = false }, onOpen = { ids, st -> viewer = ids to st })
-        }
+        if (showHub) MiniAppsScreen(vm, onClose = { showHub = false }, onOpen = { ids, st -> showHub = false; viewer = ids to st })
         viewer?.let { (ids, st) ->
             val vids = ids.mapNotNull { id -> all.firstOrNull { it.id == id } }
             BackHandler(enabled = true) { viewer = null }
