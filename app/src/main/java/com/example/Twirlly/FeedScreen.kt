@@ -1,6 +1,7 @@
 package com.example.twirlly
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import android.text.format.DateUtils
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
@@ -65,6 +66,11 @@ fun fmt(n: Int) = when {
 
 @Composable
 fun FeedScreen(vm: AppViewModel, onOpenProfile: () -> Unit, onUser: (Video) -> Unit, paused: Boolean = false) {
+    val ctx0 = LocalContext.current
+    val flags by Features.flags.collectAsState()
+    var showHub by remember { mutableStateOf(false) }
+    var viewer by remember { mutableStateOf<Pair<List<Long>, Int>?>(null) }
+    LaunchedEffect(Unit) { Features.load(ctx0); Features.refresh(ctx0); MiniAppsRepo.load(ctx0); MiniAppsRepo.refresh(ctx0) }
     val allLocal by vm.videos.collectAsState()
     val remoteList by vm.remote.collectAsState()
     val all = remoteList.filter { r -> allLocal.none { it.cloudId != null && it.cloudId == r.cloudId } } + allLocal
@@ -78,7 +84,15 @@ fun FeedScreen(vm: AppViewModel, onOpenProfile: () -> Unit, onUser: (Video) -> U
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         PushHost()
-        FeedPager(vm, list, 0, null, onOpenProfile, onUser, paused, ads = true)
+        FeedPager(vm, list, 0, null, onOpenProfile, onUser, paused, ads = Features.on("ads", flags), onApps = if (Features.on("miniapps", flags)) ({ showHub = true }) else null)
+        if (showHub) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            MiniAppsScreen(vm, onClose = { showHub = false }, onOpen = { ids, st -> viewer = ids to st })
+        }
+        viewer?.let { (ids, st) ->
+            val vids = ids.mapNotNull { id -> all.firstOrNull { it.id == id } }
+            BackHandler(enabled = true) { viewer = null }
+            Box(Modifier.fillMaxSize().background(Color.Black)) { FeedPager(vm, vids, st, onClose = { viewer = null }) }
+        }
         if (!ClearDisplay.on) Row(
             Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp)
@@ -97,7 +111,7 @@ fun FeedScreen(vm: AppViewModel, onOpenProfile: () -> Unit, onUser: (Video) -> U
 fun FeedPager(
     vm: AppViewModel, list: List<Video>, start: Int,
     onClose: (() -> Unit)?, onProfile: (() -> Unit)? = null, onUser: (Video) -> Unit = {}, paused: Boolean = false,
-    ads: Boolean = false
+    ads: Boolean = false, onApps: (() -> Unit)? = null
 ) {
     val ctx = LocalContext.current
     val settings by vm.settings.collectAsState()
@@ -139,7 +153,9 @@ fun FeedPager(
                     "Mute", tint = Color.White
                 )
             }
-            if (onProfile != null) {
+            if (onApps != null) {
+                IconButton(onClick = onApps) { Icon(Icons.Default.Apps, "Apps and more", tint = Color.White) }
+            } else if (onProfile != null) {
                 Avatar(
                     profile.avatar, profile.name, 36.dp,
                     Modifier.border(1.5.dp, Color.White, CircleShape).clickable { onProfile() }
