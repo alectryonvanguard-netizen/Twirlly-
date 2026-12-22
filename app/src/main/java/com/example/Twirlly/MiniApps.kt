@@ -13,6 +13,14 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -152,18 +160,65 @@ fun MiniAppViewer(app: MiniApp, username: String, onClose: () -> Unit) {
     }
 }
 
+private val NEON_C = Color(0xFF00E5FF)
+private val NEON_M = Color(0xFFFF2DD1)
+private val NEON_V = Color(0xFF7B2FF7)
+private val ICON_COLORS = listOf(
+    Color(0xFF00E5FF) to Color(0xFF2979FF), Color(0xFFFF2DD1) to Color(0xFF7B2FF7), Color(0xFF69F0AE) to Color(0xFF00BFA5),
+    Color(0xFFFFD740) to Color(0xFFFF6D00), Color(0xFFB388FF) to Color(0xFF536DFE), Color(0xFFFF5252) to Color(0xFFFF4081)
+)
+private fun iconBrush(seed: String): Brush {
+    val p = ICON_COLORS[(seed.hashCode() and 0x7fffffff) % ICON_COLORS.size]
+    return Brush.linearGradient(listOf(p.first, p.second))
+}
+private val GLASS = Color(0x14FFFFFF)
+private val EDGE = Brush.linearGradient(listOf(Color(0x5500E5FF), Color(0x337B2FF7), Color(0x55FF2DD1)))
+
 @Composable
-private fun Tile(emoji: String, label: String, onClick: () -> Unit) {
-    Column(Modifier.width(84.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(54.dp).clip(RoundedCornerShape(16.dp)).background(Color(0x22888888)), contentAlignment = Alignment.Center) { Text(emoji, fontSize = 26.sp) }
-        Text(label, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+private fun SectionTitle(text: String) {
+    Row(Modifier.padding(top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(width = 18.dp, height = 3.dp).clip(RoundedCornerShape(2.dp)).background(NEON_C))
+        Text("  " + text, color = Color(0xFFB8C4FF), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
     }
 }
 
-/** "Apps and more": the features of Twirlly in one place, and the mini apps. */
-@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ToolCard(emoji: String, title: String, hint: String, onClick: () -> Unit) {
+    Column(
+        Modifier.width(150.dp).clip(RoundedCornerShape(20.dp)).background(GLASS).border(1.dp, EDGE, RoundedCornerShape(20.dp)).clickable(onClick = onClick).padding(14.dp)
+    ) {
+        Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(iconBrush(title)), contentAlignment = Alignment.Center) { Text(emoji, fontSize = 22.sp) }
+        Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 2, modifier = Modifier.padding(top = 10.dp))
+        Text(hint, color = Color(0xFF8E9BD6), fontSize = 11.sp, maxLines = 2)
+    }
+}
+
+@Composable
+private fun AppCard(a: MiniApp, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.height(158.dp).clip(RoundedCornerShape(22.dp)).background(GLASS).border(1.dp, EDGE, RoundedCornerShape(22.dp)).clickable(onClick = onClick).padding(14.dp)
+    ) {
+        Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(iconBrush(a.name)), contentAlignment = Alignment.Center) { Text(a.emoji, fontSize = 26.sp) }
+        Text(a.name, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
+        Text(a.desc, color = Color(0xFF8E9BD6), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text("OPEN  ›", color = NEON_C, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+    }
+}
+
+/**
+ * "Apps and more": a full screen of its own that covers the whole app (no bottom bar, no feed tabs),
+ * with only a back button. It shows your tools and the mini apps.
+ */
 @Composable
 fun MiniAppsScreen(vm: AppViewModel, onClose: () -> Unit, onOpen: (List<Long>, Int) -> Unit) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        HubContent(vm, onClose, onOpen)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HubContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (List<Long>, Int) -> Unit) {
     val ctx = LocalContext.current
     val apps by MiniAppsRepo.apps.collectAsState()
     val flags by Features.flags.collectAsState()
@@ -173,30 +228,59 @@ fun MiniAppsScreen(vm: AppViewModel, onClose: () -> Unit, onOpen: (List<Long>, I
     var open by remember { mutableStateOf<MiniApp?>(null) }
     var q by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { MiniAppsRepo.load(ctx); MiniAppsRepo.refresh(ctx) }
-    if (sub == "communities") { CommunitiesScreen(vm, onBack = { sub = null }, onOpen = onOpen); return }
+    if (sub == "communities") {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { CommunitiesScreen(vm, onBack = { sub = null }, onOpen = onOpen) }
+        return
+    }
     BackHandler(enabled = true) { onClose() }
     val shown = apps.filter { q.isBlank() || it.name.contains(q.trim(), ignoreCase = true) || it.desc.contains(q.trim(), ignoreCase = true) }
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-            Text("Apps and more", fontWeight = FontWeight.Bold, fontSize = 22.sp)
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF040612), Color(0xFF0A1030), Color(0xFF160A33))))) {
+        // a faint digital grid and two glows
+        Canvas(Modifier.fillMaxSize()) {
+            val step = 44.dp.toPx()
+            var x = 0f
+            while (x < size.width) { drawLine(Color(0x0F7FA6FF), Offset(x, 0f), Offset(x, size.height), 1f); x += step }
+            var y = 0f
+            while (y < size.height) { drawLine(Color(0x0F7FA6FF), Offset(0f, y), Offset(size.width, y), 1f); y += step }
+            drawCircle(Brush.radialGradient(listOf(Color(0x5500E5FF), Color.Transparent), center = Offset(size.width * 0.9f, 0f), radius = size.width * 0.8f), size.width * 0.8f, Offset(size.width * 0.9f, 0f))
+            drawCircle(Brush.radialGradient(listOf(Color(0x44FF2DD1), Color.Transparent), center = Offset(0f, size.height * 0.75f), radius = size.width * 0.9f), size.width * 0.9f, Offset(0f, size.height * 0.75f))
         }
-        LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            item {
-                Text("Your tools", fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 4.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (Features.on("communities", flags)) Tile("👥", "Communities and groups") { sub = "communities" }
-                    Tile("🌐", "Language, notifications and safety") { dialog = "settings" }
-                    Tile("✔️", "Verified badge") { dialog = "verify" }
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            Box(
+                Modifier.padding(14.dp).size(44.dp).clip(CircleShape).background(Color(0x22FFFFFF)).border(1.dp, Color(0x44FFFFFF), CircleShape).clickable(onClick = onClose),
+                contentAlignment = Alignment.Center
+            ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 40.dp)) {
+                item {
+                    Text("APPS", style = TextStyle(brush = Brush.horizontalGradient(listOf(NEON_C, NEON_M)), fontSize = 46.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 4.sp))
+                    Text("Everything in Twirlly, in one place", color = Color(0xFF8E9BD6), fontSize = 14.sp)
+                    OutlinedTextField(
+                        q, { q = it.take(30) }, singleLine = true, placeholder = { Text("Search apps", color = Color(0xFF6F7BB5)) },
+                        modifier = Modifier.fillMaxWidth().padding(top = 16.dp), shape = RoundedCornerShape(50),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedContainerColor = GLASS, unfocusedContainerColor = GLASS,
+                            focusedBorderColor = NEON_C, unfocusedBorderColor = Color(0x44FFFFFF), cursorColor = NEON_C
+                        )
+                    )
+                    SectionTitle("YOUR TOOLS")
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (Features.on("communities", flags)) ToolCard("👥", "Communities", "Groups, chats and your people") { sub = "communities" }
+                        ToolCard("🌐", "Language and safety", "Language, alerts, blocked") { dialog = "settings" }
+                        ToolCard("✔️", "Verified badge", "Ask for your badge") { dialog = "verify" }
+                    }
+                    SectionTitle("MINI APPS")
+                    if (shown.isEmpty()) Text("Mini apps from the Twirlly team will show here.", color = Color(0xFF6F7BB5), modifier = Modifier.padding(vertical = 8.dp))
                 }
-                Text("Mini apps", fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 4.dp))
-                OutlinedTextField(q, { q = it.take(30) }, singleLine = true, placeholder = { Text("Search apps") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(50))
-                if (shown.isEmpty()) Text("Mini apps from the Twirlly team will show here.", color = Color.Gray, modifier = Modifier.padding(16.dp))
-            }
-            shown.groupBy { it.category }.forEach { (cat, list) ->
-                item(key = "c_$cat") {
-                    Text(cat, color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, top = 12.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { list.forEach { a -> Tile(a.emoji, a.name) { open = a } } }
+                shown.groupBy { it.category }.forEach { (cat, list) ->
+                    item(key = "c_$cat") {
+                        Text(cat.uppercase(), color = NEON_M, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp, modifier = Modifier.padding(top = 10.dp, bottom = 8.dp))
+                        list.chunked(2).forEach { row ->
+                            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                row.forEach { a -> AppCard(a, Modifier.weight(1f)) { open = a } }
+                                if (row.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
                 }
             }
         }
