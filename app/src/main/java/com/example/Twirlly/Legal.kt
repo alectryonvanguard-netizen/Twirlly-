@@ -107,13 +107,385 @@ ${LEGAL_ENTITY}
 ${LEGAL_ADDRESS}
 Email: ${SUPPORT_EMAIL}"""
 
-const val LICENSES = """Twirlly is built with these open-source libraries.
 
-Kotlin and the Android Jetpack libraries (Compose, Activity, Lifecycle, Core, CameraX) - Apache License 2.0.
-Media3 / ExoPlayer - Apache License 2.0.
-Coil image loading - Apache License 2.0.
+const val LICENSES = """OPEN-SOURCE SOFTWARE LICENSES
+AND THIRD-PARTY COMPONENT ACKNOWLEDGEMENTS
 
-Each library is copyright of its authors. The full Apache License 2.0 text is available at https://www.apache.org/licenses/LICENSE-2.0."""
+DOCUMENTATION AND SOFTWARE ATTRIBUTION
+
+This document provides acknowledgements and licensing information for open-source software, development frameworks, libraries, and third-party components incorporated into the Android application development environment.
+
+The software components identified below are maintained by their respective authors, organizations, contributors, and open-source development communities.
+
+Each component remains subject to its original copyright notices, licensing conditions, redistribution requirements, and applicable intellectual property rights.
+
+--------------------------------------------------
+
+1. KOTLIN PROGRAMMING LANGUAGE
+
+Project: Kotlin
+Primary Developer: JetBrains
+License: Apache License, Version 2.0
+Official Website: https://kotlinlang.org/
+Source Repository: https://github.com/JetBrains/kotlin
+
+Kotlin is a statically typed, modern programming language used for Android application development.
+
+It provides the programming foundation for application implementation, business logic, data structures, functional operations, asynchronous execution, and integration with Android framework APIs.
+
+Relevant Kotlin technologies and development capabilities include:
+
+- Kotlin language syntax and type system.
+- Null-safety mechanisms.
+- Extension functions.
+- Data classes and sealed classes.
+- Higher-order functions.
+- Lambda expressions.
+- Coroutines and asynchronous programming.
+- Collection processing.
+- Java interoperability.
+- Kotlin standard library.
+- Structured concurrency.
+
+The Kotlin compiler, standard library, and associated components are distributed under their respective licensing terms.
+
+--------------------------------------------------
+
+2. ANDROID JETPACK AND ANDROIDX
+
+Project: Android Jetpack
+Developer: Google and AndroidX contributors
+License: Apache License, Version 2.0
+Official Documentation:
+https://developer.android.com/jetpack
+
+Android Jetpack is a collection of libraries designed to support modern Android application architecture and development.
+
+AndroidX provides compatibility libraries, application architecture components, user-interface infrastructure, lifecycle management, and other development utilities.
+
+The following AndroidX technologies are acknowledged:
+
+2.1 JETPACK COMPOSE
+
+Project: AndroidX Jetpack Compose
+License: Apache License 2.0
+
+Jetpack Compose is a declarative user-interface toolkit for Android.
+
+It provides composable functions, reactive interface rendering, state management integration, and reusable UI components.
+
+Development capabilities include:
+
+- Composable UI functions.
+- Composition and recomposition.
+- Modifier-based interface configuration.
+- Declarative component rendering.
+- State-driven UI updates.
+- Layout composition.
+- UI interaction handling.
+- Material Design integration.
+- Navigation between interface states.
+- Responsive interface construction.
+
+2.2 ANDROIDX ACTIVITY
+
+Project: AndroidX Activity
+License: Apache License 2.0
+
+Provides integration between Android activities and modern Android application components.
+
+It supports activity lifecycle operations, system navigation, activity result handling, and integration with Jetpack Compose.
+
+2.3 ANDROIDX LIFECYCLE
+
+Project: AndroidX Lifecycle
+License: Apache License 2.0
+
+Provides lifecycle-aware application components and utilities.
+
+It supports lifecycle observation, state management, lifecycle-aware operations, and integration with application architecture components.
+
+2.4 ANDROIDX CORE
+
+Project: AndroidX Core
+License: Apache License 2.0
+
+Provides compatibility utilities and extensions for Android platform functionality.
+
+It supports access to Android framework capabilities through standardized APIs and compatibility implementations.
+
+2.5 ANDROIDX FOUNDATION
+
+Project: Compose Foundation
+License: Apache License 2.0
+
+Provides fundamental Compose interface elements and layout infrastructure.
+
+Its functionality includes layout composition, scrolling, gestures, interaction handling, drawing, and foundational UI components.
+
+2.6 ANDROIDX MATERIAL 3
+
+Project: Compose Material 3
+License: Apache License 2.0
+
+Provides Material Design 3 components and theming infrastructure for declarative Android interfaces.
+
+It includes interface components, color schemes, typography, shapes, surfaces, dialogs, navigation elements, and interaction components.
+
+--------------------------------------------------
+
+3. ANDROID CAMERAX
+
+Project: CameraX
+Developer: Google
+License: Apache License 2.0
+Official Documentation:
+https://developer.android.com/media/camera/camerax
+
+CameraX is an Android Jetpack library that simplifies camera integration and device-compatible camera functionality.
+
+It provides camera-related development interfaces and supports integration with Android camera hardware.
+
+Relevant technical components include:
+
+- ProcessCameraProvider.
+- CameraSelector.
+- Preview.
+- ImageCapture.
+- ImageAnalysis.
+- Camera lifecycle binding.
+- Camera configuration.
+- Camera use-case management.
+
+CameraX is distributed under its applicable open-source licensing conditions.
+
+--------------------------------------------------
+
+4. ANDROID MEDIA3 AND EXOPLAYER
+
+Project: AndroidX Media3
+Developer: Google
+License: Apache License 2.0
+Official Documentation:
+https://developer.android.com/media/media3
+
+Media3 is an Android multimedia framework providing APIs for media playback and related media application functionality.
+
+ExoPlayer is the media player implementation available through the Media3 ecosystem.
+
+Relevant development components include:
+
+- ExoPlayer.
+- Player interface.
+- MediaItem.
+- MediaSource.
+- Media playback state management.
+- Playback controls.
+- Media session integration.
+- Audio and video playback.
+- Media format handling.
+- Player event listeners.
+- Playback lifecycle management.
+
+These components provide reusable multimedia infrastructure for Android development.
+
+The individual Media3 modules are subject to their applicable licensing terms.
+
+--------------------------------------------------
+
+5. COIL IMAGE LOADING LIBRARY
+
+Project: Coil
+License: Apache License 2.0
+Source Repository:
+https://github.com/coil-kt/coil
+
+Coil is an image-loading library designed for Kotlin and Android applications.
+
+It provides asynchronous image loading and integration with Android interface frameworks.
+
+Relevant capabilities include:
+
+- Asynchronous image requests.
+- Image loading and rendering.
+- Image caching.
+- Memory-efficient image handling.
+- Request management.
+- Image decoding.
+- Compose image integration.
+- Loading-state management.
+- Error-state handling.
+
+Coil is distributed under the Apache License 2.0.
+
+--------------------------------------------------
+
+6. ANDROID APPLICATION DEVELOPMENT COMPONENTS
+
+The Android development environment also relies on platform development infrastructure and build-system components.
+
+These include:
+
+6.1 ANDROID SDK
+
+The Android Software Development Kit provides development interfaces, platform APIs, build utilities, and tooling required for Android application compilation and integration.
+
+6.2 ANDROID GRADLE PLUGIN
+
+The Android Gradle Plugin provides Android-specific build configuration, resource processing, compilation integration, packaging, and build variant management.
+
+6.3 GRADLE BUILD SYSTEM
+
+Gradle provides an automated build and dependency management environment.
+
+It supports build configuration, task execution, dependency resolution, project configuration, and software packaging.
+
+6.4 ANDROID MANIFEST
+
+The AndroidManifest.xml file defines essential Android application configuration, including application components, permissions, package-related metadata, and platform integration declarations.
+
+6.5 ANDROID RESOURCE SYSTEM
+
+The Android resource system manages application resources such as layouts, drawable assets, strings, colors, themes, and other packaged resources.
+
+These Android development components are acknowledged separately from third-party open-source runtime libraries. Their individual licensing and distribution conditions apply.
+
+--------------------------------------------------
+
+7. THIRD-PARTY DEPENDENCIES
+
+Android application development may involve direct and transitive dependencies.
+
+A direct dependency is explicitly declared in a project build configuration.
+
+A transitive dependency is introduced through another dependency and may be required for its internal functionality.
+
+The complete dependency graph can therefore contain additional software components beyond those explicitly referenced in the application's source files.
+
+The licensing requirements of each resolved dependency must be evaluated independently.
+
+Dependency versions, artifact coordinates, repository sources, and applicable licenses should be verified against the actual Gradle dependency configuration and resolved build graph.
+
+No third-party dependency is assumed to be covered by a single universal license.
+
+--------------------------------------------------
+
+8. COPYRIGHT AND INTELLECTUAL PROPERTY
+
+All third-party software remains the property of its respective copyright holders.
+
+The acknowledgement of a software component does not transfer copyright ownership, trademarks, patents, or other intellectual property rights to the application developer.
+
+Project names, trademarks, logos, and product names belong to their respective owners.
+
+References are provided solely for software identification, development documentation, and licensing acknowledgement.
+
+--------------------------------------------------
+
+9. APACHE LICENSE, VERSION 2.0
+
+Several open-source components identified in this document are distributed under the Apache License, Version 2.0.
+
+The Apache License 2.0 provides permissions and conditions relating to:
+
+- Reproduction of licensed software.
+- Distribution of original software.
+- Modification and derivative works.
+- Copyright notice preservation.
+- Patent license provisions.
+- Redistribution requirements.
+- Inclusion of applicable license information.
+- Attribution and NOTICE file requirements where applicable.
+
+Redistribution must comply with the original license conditions.
+
+The complete and authoritative license text is available at:
+
+https://www.apache.org/licenses/LICENSE-2.0
+
+--------------------------------------------------
+
+10. OPEN-SOURCE LICENSE COMPLIANCE
+
+The use and distribution of third-party software requires appropriate attention to licensing obligations.
+
+Relevant compliance considerations include:
+
+- Maintaining applicable copyright notices.
+- Preserving required attribution information.
+- Including required license documentation.
+- Reviewing dependency licensing conditions.
+- Identifying license changes between dependency versions.
+- Respecting redistribution requirements.
+- Reviewing transitive dependencies.
+- Maintaining applicable NOTICE files.
+- Respecting third-party intellectual property rights.
+
+The licensing requirements of individual dependencies must be assessed according to their actual distribution terms.
+
+--------------------------------------------------
+
+11. THIRD-PARTY SOFTWARE MODIFICATIONS
+
+Where an open-source component is modified, the applicable license conditions concerning modified files and derivative works must be respected.
+
+Changes to third-party software do not automatically transfer ownership of the original software.
+
+Original copyright notices and applicable attribution information must be retained as required by the relevant license.
+
+Any independently developed application code remains separate from the ownership of incorporated third-party components.
+
+--------------------------------------------------
+
+12. LICENSE INFORMATION AND UPDATES
+
+The dependencies used within the Android application may change during development.
+
+Software libraries may be upgraded, replaced, removed, or introduced as part of application maintenance and feature development.
+
+Consequently, this document may be revised to reflect the actual third-party components included in subsequent releases.
+
+The final distributed application should retain accurate licensing information corresponding to its resolved dependency versions.
+
+--------------------------------------------------
+
+13. ACKNOWLEDGEMENTS
+
+Acknowledgement is given to the developers, contributors, maintainers, organizations, and open-source communities responsible for the software technologies referenced in this document.
+
+Their contributions to programming languages, Android development frameworks, multimedia infrastructure, image processing, application architecture, and software engineering provide valuable foundations for modern application development.
+
+All acknowledged projects retain their respective ownership and licensing arrangements.
+
+--------------------------------------------------
+
+14. LEGAL DISCLAIMER
+
+This document provides general third-party software acknowledgements and licensing information.
+
+It is not a replacement for the original license agreements.
+
+The original license text and applicable copyright notices take precedence over this summary.
+
+Each component remains governed by its respective license.
+
+Users and distributors of third-party software are responsible for complying with the applicable licensing requirements.
+
+--------------------------------------------------
+
+END OF OPEN-SOURCE SOFTWARE ACKNOWLEDGEMENTS
+
+Project: Twirlly
+Application Package: com.example.twirlly
+Platform: Android
+Primary Development Language: Kotlin
+Interface Framework: Jetpack Compose
+Build System: Gradle
+Dependency Management: Gradle
+
+Third-party software remains the property of its respective copyright holders.
+
+All rights and licensing conditions are reserved by their respective owners."""
 
 @Composable
 fun LegalDialog(kind: String, onDismiss: () -> Unit) {
