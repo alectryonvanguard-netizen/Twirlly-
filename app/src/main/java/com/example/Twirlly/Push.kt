@@ -74,7 +74,10 @@ object Push {
     }
 
     fun register(ctx: Context) {
-        try { FirebaseMessaging.getInstance().token.addOnSuccessListener { registerToken(ctx, it) } } catch (_: Exception) {}
+        try {
+            FirebaseMessaging.getInstance().token.addOnSuccessListener { registerToken(ctx, it) }
+            FirebaseMessaging.getInstance().subscribeToTopic("all")
+        } catch (_: Exception) {}
     }
 
     /** After signing out, this phone must stop getting that account's notifications. */
@@ -88,9 +91,9 @@ object Push {
     fun show(ctx: Context, title: String, body: String, payload: Map<String, String>) {
         if (!hasPermission(ctx)) return
         val type = payload["type"] ?: "other"
-        val channel = when (type) { "message" -> CH_MESSAGES; "request" -> CH_REQUESTS; else -> CH_ACTIVITY }
+        val channel = when (type) { "message", "group" -> CH_MESSAGES; "request" -> CH_REQUESTS; else -> CH_ACTIVITY }
         val link = when (type) {
-            "comment", "like" -> payload["postId"]?.let { "$SITE/v/$it" }
+            "comment", "like", "post" -> payload["postId"]?.let { "$SITE/v/$it" }
             "follow" -> payload["user"]?.let { "$SITE/u/$it" }
             else -> null
         }
@@ -187,12 +190,20 @@ fun NotificationSettingsDialog(onDismiss: () -> Unit) {
                         ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     }) { Text("Open phone settings") }
                 }
+                Text("Language", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+                var lang by remember { mutableStateOf(AppLang.get(ctx)) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppLang.LANGS.forEach { (k, n) -> FilterChip(selected = lang == k, onClick = { lang = k; AppLang.set(ctx, k) }, label = { Text(n) }) }
+                }
+                Text("Tap Translate under a comment or hold a message to read it in your language. The menus of the app are being translated one screen at a time.", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                 Text("Notify me about", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
                 SwitchRow("Messages", flag("messages", true)) { set("messages", it) }
                 SwitchRow("Message requests", flag("requests", true)) { set("requests", it) }
                 SwitchRow("New followers", flag("follows", true)) { set("follows", it) }
                 SwitchRow("Comments on my videos", flag("comments", true)) { set("comments", it) }
                 SwitchRow("Likes (first, then 10, 100 and more)", flag("likes", true)) { set("likes", it) }
+                SwitchRow("New videos from people I follow", flag("posts", true)) { set("posts", it) }
+                SwitchRow("News and updates about my account", flag("news", true)) { set("news", it) }
                 SwitchRow("Show message text in notifications", flag("preview", true)) { set("preview", it) }
 
                 Text("Quiet hours", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
