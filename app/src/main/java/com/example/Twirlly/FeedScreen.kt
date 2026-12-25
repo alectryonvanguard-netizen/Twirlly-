@@ -84,6 +84,7 @@ fun FeedScreen(vm: AppViewModel, onOpenProfile: () -> Unit, onUser: (Video) -> U
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         PushHost()
+        CrashHost()
         FeedPager(vm, list, 0, null, onOpenProfile, onUser, paused, ads = Features.on("ads", flags), onApps = if (Features.on("miniapps", flags)) ({ showHub = true }) else null)
         if (showHub) MiniAppsScreen(vm, onClose = { showHub = false }, onOpen = { ids, st -> showHub = false; viewer = ids to st })
         viewer?.let { (ids, st) ->
@@ -257,6 +258,9 @@ fun VideoPage(v: Video, active: Boolean, vm: AppViewModel, onUser: (Video) -> Un
     val dramaOpen by vm.drama.collectAsState()
     val breakOn by vm.breakDue.collectAsState()
     val landscapeOn by vm.landscape.collectAsState()
+    val awakeView = androidx.compose.ui.platform.LocalView.current
+    val awake = active && !paused && dramaOpen == null && !breakOn && !landscapeOn && AppState.foreground
+    DisposableEffect(awake) { awakeView.keepScreenOn = awake; onDispose { awakeView.keepScreenOn = false } }
     val isDrama = v.seriesTitle != null
     val sid = v.seriesId ?: v.id
     val epCount = if (isDrama) vids.count { it.seriesId == sid } else 0
