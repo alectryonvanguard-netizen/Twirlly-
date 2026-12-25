@@ -114,6 +114,7 @@ fun InboxScreen(vm: AppViewModel, onOpen: (List<Long>, Int) -> Unit) {
     val videos by vm.videos.collectAsState()
     val allChats by CloudChat.chats.collectAsState()
     val blockedList by Safety.blocked.collectAsState()
+    val featureFlags by Features.flags.collectAsState()
     var tab by remember { mutableIntStateOf(0) }
     var chat by remember { mutableStateOf<CloudChat.Chat?>(null) }
     var picker by remember { mutableStateOf(false) }
@@ -156,7 +157,7 @@ fun InboxScreen(vm: AppViewModel, onOpen: (List<Long>, Int) -> Unit) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Inbox", fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            IconButton(onClick = { showCommunities = true }) { Icon(Icons.Default.Groups, "Communities and groups") }
+            if (Features.on("communities", featureFlags)) IconButton(onClick = { showCommunities = true }) { Icon(Icons.Default.Groups, "Communities and groups") }
             IconButton(onClick = { showSettings = true }) { Icon(Icons.Default.Settings, "Notifications and safety") }
             TextButton(onClick = {
                 when (tab) {
@@ -554,13 +555,15 @@ private fun ChatView(chat: CloudChat.Chat, vm: AppViewModel, onBack: () -> Unit,
                 FilterChip(selected = pack == gifTab + 1, onClick = { pack = gifTab + 1 }, label = { Text("Emoji") })
             }
             when {
-                pack < gifTab -> LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    gridItems(CHAT_STICKER_PACKS[pack].items.withIndex().toList()) { (i, e) ->
+                pack < gifTab -> { val curPack = CHAT_STICKER_PACKS[pack.coerceIn(0, CHAT_STICKER_PACKS.lastIndex)]
+                  LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    gridItems(curPack.items.withIndex().toList()) { (i, e) ->
                         Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0x22888888)).clickable {
-                            if (CHAT_STICKER_PACKS[pack].premium && !settings.premium) toast("This pack is for Premium members. Get Premium in Settings.")
+                            if (curPack.premium && !settings.premium) toast("This pack is for Premium members. Get Premium in Settings.")
                             else { panel = 0; scope.launch { deliver("sticker", sticker = "anim:$e:$i") } }
                         }.padding(6.dp), contentAlignment = Alignment.Center) { AnimatedEmoji(e, i, 52.dp) }
                     }
+                  }
                 }
                 pack == gifTab -> {
                     if (myGifs.isEmpty()) Text("Your GIFs show here. Add them with the GIF button in comments (My GIFs).", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(16.dp))
