@@ -2,7 +2,7 @@
 // Add ONE line to functions/index.js (near the top, after the other requires):
 //     Object.assign(exports, require("./notifications"));
 // Needs firebase-functions 5 or newer and firebase-admin 12 or newer (your package.json already has them).
-const { onDocumentCreated } = require("firebase-functions/v2/firestore");
+const { onDocumentCreated, onDocumentUpdated, onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { initializeApp, getApps } = require("firebase-admin/app");
 const { getFirestore } = require("firebase-admin/firestore");
 const { getMessaging } = require("firebase-admin/messaging");
@@ -13,7 +13,7 @@ const db = getFirestore();
 // Use the same region as your Firestore database if it is not in the US (for example "europe-west1").
 const OPTS = { region: "us-central1" };
 
-const DEFAULTS = { messages: true, requests: true, follows: true, comments: true, likes: true, preview: true, quietOn: false, quietStart: 23, quietEnd: 7 };
+const DEFAULTS = { posts: true, news: true, mentions: true, messages: true, requests: true, follows: true, comments: true, likes: true, preview: true, quietOn: false, quietStart: 23, quietEnd: 7 };
 
 async function prefsOf(uid) {
   const s = await db.doc(`users/${uid}/notify/main`).get();
@@ -154,4 +154,93 @@ exports.onLike = onDocumentCreated({ ...OPTS, document: "posts/{postId}/likes/{u
   const text = n === 1 ? "Your video got its first like" : "Your video reached " + n + " likes";
   await activity(post.uid, { type: "like", postId: event.params.postId, text });
   await push(post.uid, "likes", "Likes", text, { type: "like", postId: event.params.postId, tag: "l_" + event.params.postId });
+});
+
+// Messages in communities and groups. Groups notify every member; communities only notify the people who are @mentioned.
+exports.onCommunityMessage = onDocumentCreated({ ...OPTS, document: "communities/{cid}/messages/{mid}" }, async (event) => {
+  const m = event.data.data();
+  const cid = event.params.cid;
+  if (await tooFast(m.from)) { await event.data.ref.delete(); return; }
+  const c = (await db.doc(`communities/${cid}`).get()).data();
+  if (!c) return;
+  const name = m.name || "someone";
+  const body = m.kind === "photo" ? "📷 Photo" : m.kind === "sticker" ? "✨ Sticker" : String(m.text || "").slice(0, 120) || "New message";
+
+  const handles = [...String(m.text || "").matchAll(/@([a-z0-9_.]{3,24})/gi)].map((x) => x[1].toLowerCase()).slice(0, 5);
+  const mentioned = new Set();
+  for (const h of handles) {
+    const u = await db.doc(`usernames/${h}`).get();
+    if (u.exists && u.data().uid !== m.from) mentioned.add(u.data().uid);
+  }
+  const targets = new Set();
+  if (c.kind === "group") {
+    const ms = await db.collection(`communities/${cid}/members`).limit(60).get();
+    ms.docs.forEach((d) => { if (d.id !== m.from) targets.add(d.id); });
+  }
+  mentioned.forEach((u) => targets.add(u));
+  for (const uid of targets) {
+    if (await isBlocked(uid, m.from)) continue;
+    if ((await db.doc(`users/${uid}/muted/${cid}`).get()).exists) continue;
+    const isMention = mentioned.has(uid);
+    // for communities only people who are members and were mentioned get a push
+    if (c.kind !== "group") {
+      const mem = await db.doc(`communities/${cid}/members/${uid}`).get();
+      if (!mem.exists) continue;
+    }
+    await push(uid, isMention && c.kind !== "group" ? "mentions" : "messages", c.kind === "group" ? c.name : c.name + " · @" + name,
+      c.kind === "group" ? name + ": " + body : "mentioned you: " + body, { type: "group", cid, tag: "g_" + cid });
+  }
+});
+
+// A friend posts a new video: the people who follow them get a notification (a few at a time, once per author every 10 minutes).
+exports.onPostCreated = onDocumentCreated({ ...OPTS, document: "posts/{postId}" }, async (event) => {
+  const p = event.data.data();
+  if (!p || !p.uid) return;
+  const ref = db.doc(`rates/post_${p.uid}`);
+  const now = Date.now();
+  const ok = await db.runTransaction(async (t) => {
+    const s = await t.get(ref);
+    if (s.exists && now - (s.data().at || 0) < 600000) return false;
+    t.set(ref, { at: now });
+    return true;
+  });
+  if (!ok) return;
+  const fol = await db.collection("follows").where("following", "==", p.uid).limit(200).get();
+  const ids = fol.docs.map((d) => d.data().follower).filter((u) => u && u !== p.uid);
+  const name = p.username || "someone";
+  for (let i = 0; i < ids.length; i += 15) {
+    await Promise.all(ids.slice(i, i + 15).map(async (to) => {
+      if (await isBlocked(to, p.uid)) return;
+      await push(to, "posts", "@" + name + " posted a new video", String(p.caption || "Watch it now").slice(0, 100), { type: "post", postId: event.params.postId, tag: "p_" + p.uid });
+    }));
+  }
+});
+
+// The team decided about a verified badge request.
+exports.onVerificationDecision = onDocumentUpdated({ ...OPTS, document: "verifications/{uid}" }, async (event) => {
+  const b = event.data.before.data(), a = event.data.after.data();
+  if (!b || !a || b.status === a.status) return;
+  const uid = event.params.uid;
+  if (a.status === "approved") await push(uid, "news", "You are verified ✔", "Your verified badge was approved.", { type: "news", tag: "verify" });
+  else if (a.status === "rejected") await push(uid, "news", "Verification update", "Your badge request was not approved this time. You can ask again.", { type: "news", tag: "verify" });
+});
+
+// A moderator approved you into a community.
+exports.onJoinApproved = onDocumentUpdated({ ...OPTS, document: "communities/{cid}/members/{uid}" }, async (event) => {
+  const b = event.data.before.data(), a = event.data.after.data();
+  if (!b || !a || b.role !== "pending" || a.role !== "member") return;
+  const c = (await db.doc(`communities/${event.params.cid}`).get()).data() || {};
+  await push(event.params.uid, "news", "You are in!", "You were approved to join " + (c.name || "the community"), { type: "group", cid: event.params.cid, tag: "j_" + event.params.cid });
+});
+
+// A new notice from the team goes to everyone who has the app.
+exports.onNoticePublished = onDocumentWritten({ ...OPTS, document: "config/notices" }, async (event) => {
+  const b = (event.data.before.exists ? event.data.before.data() : {}).notice || {};
+  const a = (event.data.after.exists ? event.data.after.data() : {}).notice;
+  if (!a || a.active === false || !a.id || a.id === b.id) return;
+  await getMessaging().send({
+    topic: "all",
+    data: { title: String(a.title || "From Twirlly"), body: String(a.text || "Tap to open the app").slice(0, 120), type: "news", tag: "notice" },
+    android: { priority: "high" }
+  });
 });
