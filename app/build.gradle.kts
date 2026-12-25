@@ -72,7 +72,7 @@ dependencies {
     implementation("com.google.firebase:firebase-messaging-ktx:24.1.0")
     implementation("com.google.mlkit:language-id:17.0.6")
     implementation("com.google.mlkit:translate:17.0.3")
-
+    implementation("androidx.work:work-runtime-ktx:<version>")
 
     // LiveKit real-time audio/video. SDK release: https://github.com/livekit/client-sdk-android/releases/tag/v2.31.0
     implementation("io.livekit:livekit-android:2.31.0")
