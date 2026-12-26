@@ -26,7 +26,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import android.content.BroadcastReceiver
 import androidx.core.app.NotificationCompat
+import androidx.core.app.Person
+import androidx.core.app.RemoteInput
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.google.firebase.firestore.FieldValue
@@ -87,9 +93,10 @@ object Push {
         try { FirebaseMessaging.getInstance().deleteToken() } catch (_: Exception) {}
     }
 
-    /** Shows the notification the server asked for. A tap opens the post or the profile it is about. */
+    /** Shows the notification the server asked for. Messages show who wrote, with a Reply box right in the notification. */
     fun show(ctx: Context, title: String, body: String, payload: Map<String, String>) {
         if (!hasPermission(ctx)) return
+        channels(ctx)
         val type = payload["type"] ?: "other"
         val channel = when (type) { "message", "group" -> CH_MESSAGES; "request" -> CH_REQUESTS; else -> CH_ACTIVITY }
         val link = when (type) {
@@ -103,13 +110,38 @@ object Push {
         }
         val id = (payload["tag"] ?: (type + title)).hashCode()
         val pi = PendingIntent.getActivity(ctx, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val n = NotificationCompat.Builder(ctx, channel)
+        val b = NotificationCompat.Builder(ctx, channel)
             .setSmallIcon(ctx.applicationInfo.icon)
-            .setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentTitle(title).setContentText(body)
             .setAutoCancel(true).setContentIntent(pi)
+            .setCategory(if (type == "message") NotificationCompat.CATEGORY_MESSAGE else NotificationCompat.CATEGORY_SOCIAL)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPriority(if (type == "message") NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
-            .build()
-        try { NotificationManagerCompat.from(ctx).notify(id, n) } catch (_: SecurityException) {}
+        val chatId = payload["chatId"]; val from = payload["from"]
+        if (type == "message" && chatId != null && from != null) {
+            val sender = Person.Builder().setName(title).build()
+            b.setStyle(NotificationCompat.MessagingStyle(Person.Builder().setName("Me").build()).addMessage(body, System.currentTimeMillis(), sender))
+            val ri = Intent(ctx, ReplyReceiver::class.java).putExtra("chatId", chatId).putExtra("from", from).putExtra("fromName", payload["fromName"] ?: "").putExtra("nid", id)
+            val rpi = PendingIntent.getBroadcast(ctx, id, ri, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+            b.addAction(NotificationCompat.Action.Builder(0, "Reply", rpi).addRemoteInput(RemoteInput.Builder("reply").setLabel("Reply").build()).setAllowGeneratedReplies(true).build())
+        } else b.setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        try { NotificationManagerCompat.from(ctx).notify(id, b.build()) } catch (_: SecurityException) {}
+    }
+
+    fun lastPush(ctx: Context): Long = prefs(ctx).getLong("lastPush", 0L)
+    fun markPush(ctx: Context) { prefs(ctx).edit().putLong("lastPush", System.currentTimeMillis()).apply() }
+
+    /** Is this phone known to the server under your account? */
+    suspend fun registered(): Boolean {
+        val me = Cloud.uid() ?: return false
+        return try {
+            val t = FirebaseMessaging.getInstance().token.await()
+            db().collection("pushTokens").document(t).get().await().getString("uid") == me
+        } catch (e: Exception) { false }
+    }
+
+    fun test(ctx: Context) {
+        show(ctx, "@friend", "This is a test notification. Reply here to try it.", mapOf("type" to "message", "chatId" to "test", "from" to "test", "fromName" to "friend", "tag" to "test"))
     }
 
     suspend fun loadPrefs(): Map<String, Any?> {
@@ -126,12 +158,40 @@ object Push {
     }
 }
 
+/** Sends what you typed in the notification as your reply. */
+class ReplyReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence("reply")?.toString()?.trim() ?: return
+        val from = intent.getStringExtra("from") ?: return
+        val fromName = intent.getStringExtra("fromName") ?: ""
+        val nid = intent.getIntExtra("nid", 0)
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            var ok = false
+            try {
+                val me = Cloud.uid()
+                if (me != null && text.isNotEmpty()) {
+                    val myName = FirebaseFirestore.getInstance().collection("users").document(me).get().await().getString("username") ?: "me"
+                    ok = CloudChat.send(from, fromName, myName, text)
+                }
+            } catch (_: Exception) {}
+            try {
+                val n = NotificationCompat.Builder(ctx, Push.CH_MESSAGES).setSmallIcon(ctx.applicationInfo.icon)
+                    .setContentText(if (ok) "Reply sent" else "Could not send your reply").setTimeoutAfter(4000).setOnlyAlertOnce(true).build()
+                NotificationManagerCompat.from(ctx).notify(nid, n)
+            } catch (_: SecurityException) {}
+            pending.finish()
+        }
+    }
+}
+
 /** Receives pushes from the server (also when the app is closed) and gives a new address to the account when it changes. */
 class TwirllyMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) { Push.registerToken(applicationContext, token) }
 
     override fun onMessageReceived(message: RemoteMessage) {
         val d = message.data
+        Push.markPush(applicationContext)
         Push.show(applicationContext, d["title"] ?: "Twirlly", d["body"] ?: "", d)
     }
 }
@@ -148,6 +208,7 @@ fun PushHost() {
             val uid = Cloud.uid()
             if (uid != last) {
                 last = uid
+                if (uid != null) MessageSync.start(ctx) else MessageSync.stop(ctx)
                 if (uid == null) Push.forgetDevice(ctx)
                 else if (Push.hasPermission(ctx)) Push.register(ctx)
                 else if (Build.VERSION.SDK_INT >= 33 && !Push.asked(ctx)) { Push.markAsked(ctx); launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }
@@ -205,6 +266,23 @@ fun NotificationSettingsDialog(onDismiss: () -> Unit) {
                 SwitchRow("New videos from people I follow", flag("posts", true)) { set("posts", it) }
                 SwitchRow("News and updates about my account", flag("news", true)) { set("news", it) }
                 SwitchRow("Show message text in notifications", flag("preview", true)) { set("preview", it) }
+
+                var reg by remember { mutableStateOf<Boolean?>(null) }
+                var recheck by remember { mutableIntStateOf(0) }
+                LaunchedEffect(recheck) { reg = Push.registered() }
+                val lastMs = Push.lastPush(ctx)
+                Text("Having trouble with notifications?", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+                Text("Allowed on this phone: " + (if (Push.hasPermission(ctx)) "yes" else "no"), fontSize = 13.sp)
+                Text("This phone is connected to your account: " + (when (reg) { true -> "yes"; false -> "not yet"; null -> "checking..." }), fontSize = 13.sp)
+                Text("Last notification received: " + (if (lastMs == 0L) "never" else android.text.format.DateUtils.getRelativeTimeSpanString(lastMs).toString()), fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                    OutlinedButton(onClick = { Push.test(ctx) }) { Text("Show a test") }
+                    OutlinedButton(onClick = { Push.register(ctx); recheck++ }) { Text("Connect this phone") }
+                }
+                OutlinedButton(onClick = {
+                    ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }, modifier = Modifier.padding(top = 4.dp)) { Text("Allow in the background (battery)") }
+                Text("Tip: in the phone settings for Twirlly, set Battery to Unrestricted so notifications arrive when the app is closed.", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
 
                 Text("Quiet hours", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
                 SwitchRow("No notifications at night", flag("quietOn", false)) { set("quietOn", it) }
