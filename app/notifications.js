@@ -118,9 +118,9 @@ exports.onChatMessage = onDocumentCreated({ ...OPTS, document: "chats/{chatId}/m
   const name = names[sender] || "someone";
   const p = await prefsOf(to);
   if (status === "accepted") {
-    await push(to, "messages", "@" + name, preview(m, name, p), { type: "message", chatId: event.params.chatId, tag: event.params.chatId });
+    await push(to, "messages", "@" + name, preview(m, name, p), { type: "message", chatId: event.params.chatId, tag: event.params.chatId, from: sender, fromName: name });
   } else if (status === "request" && first) {
-    await push(to, "requests", "Message request", "@" + name + " wants to send you a message", { type: "request", chatId: event.params.chatId, tag: "req_" + event.params.chatId });
+    await push(to, "requests", "Message request", "@" + name + " wants to send you a message", { type: "request", chatId: event.params.chatId, tag: "req_" + event.params.chatId, from: sender, fromName: name });
   }
 });
 
