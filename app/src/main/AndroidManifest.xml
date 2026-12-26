@@ -134,5 +134,6 @@
             android:authorities="${applicationId}.crashinit"
             android:exported="false"
             android:initOrder="100" />
+        <receiver android:name=".ReplyReceiver" android:exported="false" />
     </application>
 </manifest>
