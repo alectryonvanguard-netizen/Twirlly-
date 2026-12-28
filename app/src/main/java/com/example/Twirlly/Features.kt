@@ -58,7 +58,7 @@ object Features {
     }
 
     /** Is this feature on for this person? A feature that was never set is on for everyone. */
-    fun on(flag: String, snapshot: Map<String, String> = _flags.value): Boolean = when (snapshot[flag] ?: "all") {
+    fun on(flag: String, snapshot: Map<String, String> = _flags.value): Boolean = when (snapshot[flag] ?: (if (flag == "devprogram") "off" else "all")) {
         "off" -> false
         "testers" -> Cloud.uid()?.let { it in testers } == true
         else -> true
