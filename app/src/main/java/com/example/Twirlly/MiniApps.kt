@@ -81,13 +81,14 @@ object MiniAppsRepo {
 
     fun refresh(ctx: Context) {
         val now = System.currentTimeMillis()
-        if (now - last < 300_000L) return
+        if (now - last < 30_000L) return
         last = now
         val app = ctx.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val arr = JSONArray()
-                for (d in FirebaseFirestore.getInstance().collection("miniapps").whereEqualTo("status", "active").get().await().documents) {
+                for (d in FirebaseFirestore.getInstance().collection("miniapps").get().await().documents) {
+                    if ((d.getString("status") ?: "active") == "off") continue
                     val url = d.getString("url") ?: continue
                     if (!url.startsWith("https://")) continue
                     arr.put(JSONObject().put("id", d.id).put("name", d.getString("name") ?: "").put("desc", d.getString("desc") ?: "").put("emoji", d.getString("emoji") ?: "🧩")
@@ -227,7 +228,7 @@ private fun HubContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (List<Long
     var dialog by remember { mutableStateOf<String?>(null) }
     var open by remember { mutableStateOf<MiniApp?>(null) }
     var q by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) { MiniAppsRepo.load(ctx); MiniAppsRepo.refresh(ctx) }
+    LaunchedEffect(Unit) { MiniAppsRepo.load(ctx); MiniAppsRepo.refresh(ctx); Features.refresh(ctx) }
     if (sub == "communities") {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { CommunitiesScreen(vm, onBack = { sub = null }, onOpen = onOpen) }
         return
@@ -267,6 +268,7 @@ private fun HubContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (List<Long
                         if (Features.on("communities", flags)) ToolCard("👥", "Communities", "Groups, chats and your people") { sub = "communities" }
                         ToolCard("🌐", "Language and safety", "Language, alerts, blocked") { dialog = "settings" }
                         ToolCard("✔️", "Verified badge", "Ask for your badge") { dialog = "verify" }
+                        if (Features.on("devprogram", flags)) ToolCard("🧪", "Developers", "Build mini apps") { dialog = "dev" }
                     }
                     SectionTitle("MINI APPS")
                     if (shown.isEmpty()) Text("Mini apps from the Twirlly team will show here.", color = Color(0xFF6F7BB5), modifier = Modifier.padding(vertical = 8.dp))
@@ -287,5 +289,6 @@ private fun HubContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (List<Long
     }
     if (dialog == "settings") NotificationSettingsDialog { dialog = null }
     if (dialog == "verify") VerificationDialog(vm) { dialog = null }
+    if (dialog == "dev") DeveloperScreen { dialog = null }
     open?.let { a -> MiniAppViewer(a, profile.name) { open = null } }
 }
