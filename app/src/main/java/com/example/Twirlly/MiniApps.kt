@@ -13,6 +13,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
@@ -228,6 +229,8 @@ private fun HubContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (List<Long
     var dialog by remember { mutableStateOf<String?>(null) }
     var open by remember { mutableStateOf<MiniApp?>(null) }
     var q by remember { mutableStateOf("") }
+    var taps by remember { mutableIntStateOf(0) }
+    var lastTap by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) { MiniAppsRepo.load(ctx); MiniAppsRepo.refresh(ctx); Features.refresh(ctx) }
     if (sub == "communities") {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { CommunitiesScreen(vm, onBack = { sub = null }, onOpen = onOpen) }
@@ -253,7 +256,13 @@ private fun HubContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (List<Long
             ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 40.dp)) {
                 item {
-                    Text("APPS", style = TextStyle(brush = Brush.horizontalGradient(listOf(NEON_C, NEON_M)), fontSize = 46.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 4.sp))
+                    Text("APPS", modifier = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                        // hidden door: tap the title 7 times quickly to open the developer program
+                        val now = System.currentTimeMillis()
+                        taps = if (now - lastTap < 1500) taps + 1 else 1
+                        lastTap = now
+                        if (taps >= 7) { taps = 0; dialog = "dev" }
+                    }, style = TextStyle(brush = Brush.horizontalGradient(listOf(NEON_C, NEON_M)), fontSize = 46.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 4.sp))
                     Text("Everything in Twirlly, in one place", color = Color(0xFF8E9BD6), fontSize = 14.sp)
                     OutlinedTextField(
                         q, { q = it.take(30) }, singleLine = true, placeholder = { Text("Search apps", color = Color(0xFF6F7BB5)) },
