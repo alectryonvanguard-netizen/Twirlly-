@@ -147,7 +147,7 @@ private fun EdgeHandle(modifier: Modifier, onDrag: (Float) -> Unit) {
 
 @Composable
 private fun Timeline(
-    p: Project, t: Long, total: Long, playing: Boolean, muted: Boolean, waves: Map<String, ByteArray>,
+    module: EditingModule, p: Project, t: Long, total: Long, playing: Boolean, muted: Boolean, waves: Map<String, ByteArray>,
     selClip: Long?, selLayer: Long?, selAudio: Long?, selFx: Long?,
     onSeek: (Long) -> Unit, onClip: (Long) -> Unit, onLayer: (Long) -> Unit, onAudio: (Long) -> Unit, onFx: (Long) -> Unit,
     onMute: () -> Unit, onAddMedia: () -> Unit, onAddAudio: () -> Unit, onAddText: () -> Unit, onAddFx: () -> Unit,
@@ -179,12 +179,12 @@ private fun Timeline(
     // row types: 0 main, 1 audio, 2 add audio, 3 layer, 4 add text, 5 effect, 6 add effect
     val rows = ArrayList<Pair<Int, Int>>()
     rows.add(Pair(0, 0))
-    p.audios.indices.forEach { rows.add(Pair(1, it)) }
-    rows.add(Pair(2, 0))
+    if (module != EditingModule.ESSENTIAL || p.audios.isNotEmpty()) p.audios.indices.forEach { rows.add(Pair(1, it)) }
+    if (module != EditingModule.ESSENTIAL) rows.add(Pair(2, 0))
     p.layers.indices.forEach { rows.add(Pair(3, it)) }
-    rows.add(Pair(4, 0))
-    p.fx.indices.forEach { rows.add(Pair(5, it)) }
-    rows.add(Pair(6, 0))
+    if (module != EditingModule.ESSENTIAL) rows.add(Pair(4, 0))
+    if (module != EditingModule.ESSENTIAL || p.fx.isNotEmpty()) p.fx.indices.forEach { rows.add(Pair(5, it)) }
+    if (module != EditingModule.ESSENTIAL) rows.add(Pair(6, 0))
     fun rowH(type: Int) = when (type) { 0 -> 62.dp; 1 -> 56.dp; else -> 38.dp }
     var totalH = 0.dp
     rows.forEach { totalH += rowH(it.first) }
@@ -590,6 +590,8 @@ private fun EditorBody(vm: AppViewModel, uris: List<Uri>, draft: String?, onClos
     var importing by remember { mutableIntStateOf(0) }
     var showPost by remember { mutableStateOf(false) }
     var showDiscard by remember { mutableStateOf(false) }
+    var deviceAssessment by remember { mutableStateOf<EditingDeviceAssessment?>(null) }
+    val editingModule = deviceAssessment?.module ?: EditingModule.ESSENTIAL
     var emojiOpen by remember { mutableStateOf(false) }
     var fxOpen by remember { mutableStateOf(false) }
     var templatesOpen by remember { mutableStateOf(false) }
@@ -600,6 +602,22 @@ private fun EditorBody(vm: AppViewModel, uris: List<Uri>, draft: String?, onClos
         while (true) {
             delay(20_000)
             if (project.clips.isNotEmpty()) vm.autoSave(project.toJson())
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            deviceAssessment = withContext(Dispatchers.IO) { assessEditingDevice(ctx) }
+            if (deviceAssessment?.shouldPausePlayback == true) playing = false
+            delay(15_000)
+        }
+    }
+    LaunchedEffect(editingModule) {
+        if (editingModule == EditingModule.ESSENTIAL && tab in listOf(1, 2, 3, 5, 6)) {
+            panelOpen = false
+            tab = 0
+        } else if (editingModule != EditingModule.PROFESSIONAL && tab in listOf(4, 6)) {
+            panelOpen = false
+            tab = 0
         }
     }
     DisposableEffect(Unit) { onDispose { vm.clearAutoSave() } }
@@ -963,6 +981,24 @@ private fun EditorBody(vm: AppViewModel, uris: List<Uri>, draft: String?, onClos
             ) { Text("Post", fontWeight = FontWeight.Bold) }
         }
 
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("${editingModule.label} editing", fontSize = 12.sp, color = cyan, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                when {
+                    deviceAssessment?.shouldPausePlayback == true -> "Playback paused to protect this device"
+                    deviceAssessment?.performanceLimited == true -> "Reduced processing while device is under load"
+                    deviceAssessment != null -> "Automatically matched to this device"
+                    else -> "Checking device capabilities"
+                },
+                fontSize = 11.sp,
+                color = if (deviceAssessment?.performanceLimited == true) Color(0xFFFFB74D) else Color.Gray
+            )
+        }
+
         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
             CompositionCanvas(project, t, playing && AppState.foreground, false, true, selClip, selLayer, Modifier.fillMaxSize(), gestures)
             if (importing > 0) CircularProgressIndicator()
@@ -979,11 +1015,13 @@ private fun EditorBody(vm: AppViewModel, uris: List<Uri>, draft: String?, onClos
                     if (onBeat) Box(Modifier.padding(start = 8.dp).size(10.dp).clip(CircleShape).background(cyan))
                 }
             }
-            IconButton(onClick = { playing = !playing }) {
+            IconButton(onClick = { playing = !playing }, enabled = deviceAssessment?.shouldPausePlayback != true) {
                 Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play", Modifier.size(30.dp))
             }
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                Text("◆", fontSize = 20.sp, color = cyan, modifier = Modifier.clickable { addKeyframeHere() }.padding(horizontal = 10.dp))
+                if (editingModule == EditingModule.PROFESSIONAL) {
+                    Text("◆", fontSize = 20.sp, color = cyan, modifier = Modifier.clickable { addKeyframeHere() }.padding(horizontal = 10.dp))
+                }
                 IconButton(
                     onClick = { if (undo.isNotEmpty()) { redo.add(project); project = undo.removeAt(undo.lastIndex) } },
                     enabled = undo.isNotEmpty()
@@ -996,7 +1034,7 @@ private fun EditorBody(vm: AppViewModel, uris: List<Uri>, draft: String?, onClos
         }
 
         Timeline(
-            project, t, total, playing, allMuted, waves, selClip, selLayer, selAudio, selFx,
+            editingModule, project, t, total, playing, allMuted, waves, selClip, selLayer, selAudio, selFx,
             onSeek = { t = it.coerceIn(0L, total) },
             onClip = { select(clip = it) },
             onLayer = { select(layer = it) },
@@ -1350,12 +1388,16 @@ private fun EditorBody(vm: AppViewModel, uris: List<Uri>, draft: String?, onClos
                 val showPanel = panelOpen
                 ToolButton(Icons.Default.ContentCut, "Split") { splitAtPlayhead() }
                 ToolButton(Icons.Default.Crop, "Trim", showPanel && tab == 0) { openTab(0) }
-                ToolButton(Icons.Default.AutoAwesome, "Filters", showPanel && tab == 1) { openTab(1) }
-                ToolButton(Icons.Default.Tune, "Adjust", showPanel && tab == 2) { openTab(2) }
-                ToolButton(Icons.Default.Star, "Effects", showPanel && tab == 3) { openTab(3) }
-                ToolButton(Icons.Default.Animation, "Animations", showPanel && tab == 4) { openTab(4) }
-                ToolButton(Icons.Default.SwapHoriz, "Transition", showPanel && tab == 5) { openTab(5) }
-                ToolButton(Icons.Default.Speed, "Speed", showPanel && tab == 6) { openTab(6) }
+                if (editingModule != EditingModule.ESSENTIAL) {
+                    ToolButton(Icons.Default.AutoAwesome, "Filters", showPanel && tab == 1) { openTab(1) }
+                    ToolButton(Icons.Default.Tune, "Adjust", showPanel && tab == 2) { openTab(2) }
+                    ToolButton(Icons.Default.Star, "Effects", showPanel && tab == 3) { openTab(3) }
+                    ToolButton(Icons.Default.SwapHoriz, "Transition", showPanel && tab == 5) { openTab(5) }
+                }
+                if (editingModule == EditingModule.PROFESSIONAL) {
+                    ToolButton(Icons.Default.Animation, "Animations", showPanel && tab == 4) { openTab(4) }
+                    ToolButton(Icons.Default.Speed, "Speed", showPanel && tab == 6) { openTab(6) }
+                }
                 ToolButton(Icons.Default.ContentCopy, "Duplicate") {
                     val copy = sc.copy(id = System.nanoTime())
                     change { p -> p.copy(clips = p.clips.flatMap { if (it.id == sc.id) listOf(it, copy) else listOf(it) }) }
@@ -1367,9 +1409,13 @@ private fun EditorBody(vm: AppViewModel, uris: List<Uri>, draft: String?, onClos
             } else if (sl != null) {
                 val showPanel = panelOpen
                 ToolButton(Icons.Default.Edit, "Edit", showPanel && tab == 0) { openTab(0) }
-                ToolButton(Icons.Default.FormatSize, "Style", showPanel && tab == 1) { openTab(1) }
-                ToolButton(Icons.Default.Timer, "Timing", showPanel && tab == 2) { openTab(2) }
-                ToolButton(Icons.Default.Animation, "Animations", showPanel && tab == 3) { openTab(3) }
+                if (editingModule != EditingModule.ESSENTIAL) {
+                    ToolButton(Icons.Default.FormatSize, "Style", showPanel && tab == 1) { openTab(1) }
+                    ToolButton(Icons.Default.Timer, "Timing", showPanel && tab == 2) { openTab(2) }
+                }
+                if (editingModule == EditingModule.PROFESSIONAL) {
+                    ToolButton(Icons.Default.Animation, "Animations", showPanel && tab == 3) { openTab(3) }
+                }
                 ToolButton(Icons.Default.ContentCopy, "Duplicate") {
                     val copy = sl.copy(id = System.nanoTime())
                     change { it.copy(layers = it.layers + copy) }
@@ -1404,17 +1450,19 @@ private fun EditorBody(vm: AppViewModel, uris: List<Uri>, draft: String?, onClos
                 }
             } else {
                 ToolButton(Icons.Default.PhotoLibrary, "Media") { launchMedia() }
-                ToolButton(Icons.Default.MusicNote, "Audio") { launchSong() }
-                ToolButton(Icons.Default.TextFields, "Text") { addLayer(false, "Your text") }
-                ToolButton(Icons.Default.EmojiEmotions, "Stickers") { emojiOpen = true }
-                ToolButton(Icons.Default.Image, "Overlay") { launchOverlay() }
-                ToolButton(Icons.Default.Star, "Effects") { fxOpen = true }
                 ToolButton(Icons.Default.AspectRatio, "Shape") { ratioOpen = true }
-                ToolButton(Icons.Default.AutoAwesome, "Templates") { templatesOpen = true }
-                ToolButton(Icons.Default.Mic, "Voice") {
-                    if (!premium && project.audios.size >= 2) premiumPrompt = true
-                    else if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) voiceOpen = true
-                    else micPerm.launch(Manifest.permission.RECORD_AUDIO)
+                if (editingModule != EditingModule.ESSENTIAL) {
+                    ToolButton(Icons.Default.MusicNote, "Audio") { launchSong() }
+                    ToolButton(Icons.Default.TextFields, "Text") { addLayer(false, "Your text") }
+                    ToolButton(Icons.Default.EmojiEmotions, "Stickers") { emojiOpen = true }
+                    ToolButton(Icons.Default.Image, "Overlay") { launchOverlay() }
+                    ToolButton(Icons.Default.Star, "Effects") { fxOpen = true }
+                    ToolButton(Icons.Default.AutoAwesome, "Templates") { templatesOpen = true }
+                    ToolButton(Icons.Default.Mic, "Voice") {
+                        if (!premium && project.audios.size >= 2) premiumPrompt = true
+                        else if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) voiceOpen = true
+                        else micPerm.launch(Manifest.permission.RECORD_AUDIO)
+                    }
                 }
             }
         }
