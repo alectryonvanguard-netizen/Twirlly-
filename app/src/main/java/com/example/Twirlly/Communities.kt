@@ -56,7 +56,18 @@ import kotlinx.coroutines.tasks.await
  * Both live in the Firestore collection "communities"; "kind" tells them apart.
  */
 object Groups {
-    class Community(val id: String, val kind: String, val name: String, val desc: String, val topic: String, val rules: String, val ownerUid: String, val joinMode: String)
+    class Community(
+        val id: String,
+        val kind: String,
+        val name: String,
+        val desc: String,
+        val topic: String,
+        val rules: String,
+        val ownerUid: String,
+        val joinMode: String,
+        val avatarUrl: String?,
+        val accent: Long
+    )
     class Mine(val id: String, val name: String, val kind: String, val role: String)
     class Member(val uid: String, val name: String, val role: String)
     class CPost(val id: String, val postId: String, val uid: String, val username: String, val caption: String, val cover: String?, val pinned: Boolean)
@@ -87,7 +98,8 @@ object Groups {
     private fun parse(d: DocumentSnapshot): Community? {
         if (!d.exists()) return null
         return Community(d.id, d.getString("kind") ?: "community", d.getString("name") ?: "Community", d.getString("desc") ?: "", d.getString("topic") ?: "",
-            d.getString("rules") ?: "", d.getString("ownerUid") ?: "", d.getString("joinMode") ?: "open")
+            d.getString("rules") ?: "", d.getString("ownerUid") ?: "", d.getString("joinMode") ?: "open",
+            d.getString("avatarUrl"), d.getLong("accent") ?: 0L)
     }
 
     suspend fun get(cid: String): Community? = try { parse(db().collection("communities").document(cid).get().await()) } catch (e: Exception) { null }
