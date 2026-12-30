@@ -105,19 +105,11 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onEditProfile: () -> Un
     var rewardsOpen by remember { mutableStateOf(false) }
     var kidsSetup by remember { mutableStateOf(false) }
     var usedBytes by remember { mutableLongStateOf(vm.mediaBytes()) }
-    var editingDiagnosticsOpen by remember { mutableStateOf(false) }
-    var editingAssessment by remember { mutableStateOf<EditingDeviceAssessment?>(null) }
-    val editingDiagnosticScope = rememberCoroutineScope()
     val version = remember {
         try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "2.0" } catch (e: Exception) { "2.0" }
     }
 
     fun toast(msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
-    fun refreshEditingAssessment() {
-        editingDiagnosticScope.launch {
-            editingAssessment = withContext(Dispatchers.IO) { assessEditingDevice(ctx) }
-        }
-    }
 
     val createBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
@@ -287,19 +279,6 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onEditProfile: () -> Un
                 })
             }
 
-            Section("Editing")
-            SettingsCard {
-                Row3(
-                    Icons.Default.Build,
-                    "Editing device diagnostic",
-                    editingAssessment?.let { "Recommended module: ${it.module.label}" } ?: "Check which editing tools this device can handle",
-                    onClick = {
-                        editingDiagnosticsOpen = true
-                        refreshEditingAssessment()
-                    }
-                )
-            }
-
             Section("Support")
             SettingsCard {
                 Row3(Icons.Default.Email, "Send feedback", SUPPORT_EMAIL, onClick = {
@@ -322,10 +301,14 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onEditProfile: () -> Un
                 Row3(Icons.Default.Gavel, "Terms of service", onClick = { legal = "terms" })
                 Row3(Icons.Default.Description, "Open-source licenses", onClick = { legal = "licenses" })
                 if (s.devMode) {
-                    Row3(Icons.Default.Build, "Copy diagnostics", "Phone, app and storage info. No personal details.", onClick = {
-                        (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
-                            .setPrimaryClip(android.content.ClipData.newPlainText("Twirlly diagnostics", vm.diagnostics()))
-                        toast("Diagnostics copied")
+                    Row3(Icons.Default.Build, "Copy diagnostics", "Phone, app, storage and editing capability info. No personal details.", onClick = {
+                        deleteScope.launch {
+                        val assessment = withContext(Dispatchers.IO) { assessEditingDevice(ctx) }
+                        val diagnostics = vm.diagnostics(assessment)
+                            (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                                .setPrimaryClip(android.content.ClipData.newPlainText("Twirlly diagnostics", diagnostics))
+                            toast("Diagnostics copied")
+                        }
                     })
                     Row3(Icons.Default.Delete, "Clean up unused files now", "Old recordings and unfinished exports", onClick = { vm.housekeeping(); vm.clearTemp(); toast("Cleaning up") })
                     Row3(Icons.Default.Timer, "Reset the watch timer", "Starts counting again from zero", onClick = { vm.endBreak(); toast("Timer reset") })
@@ -337,48 +320,6 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onEditProfile: () -> Un
     }
 
     legal?.let { LegalDialog(it) { legal = null } }
-    if (editingDiagnosticsOpen) {
-        AlertDialog(
-            onDismissRequest = { editingDiagnosticsOpen = false },
-            title = { Text("Editing device diagnostic") },
-            text = {
-                val assessment = editingAssessment
-                if (assessment == null) {
-                    CircularProgressIndicator()
-                } else {
-                    val glesLabel = if (assessment.glesVersion == 0) "unknown"
-                    else "${assessment.glesVersion shr 16}.${assessment.glesVersion and 0xffff}"
-                    Column(
-                        Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text("Recommended module: ${assessment.module.label}", fontWeight = FontWeight.Bold)
-                        Text("RAM: ${assessment.availableRamMb} MB available of ${assessment.totalRamMb} MB")
-                        Text("CPU: ${assessment.cpuCores} cores")
-                        Text("GPU: OpenGL ES $glesLabel")
-                        Text("Storage: ${assessment.freeStorageMb} MB available")
-                        Text("Video decode: ${if (assessment.hardwareDecoder) "hardware accelerated" else "software only"}")
-                        Text("Video encode: ${if (assessment.hardwareEncoder) "hardware accelerated" else "software only"}")
-                        Text("Thermal state: ${assessment.thermalLabel}")
-                        if (assessment.performanceLimited) {
-                            Text("Performance guard is reducing editing demands while memory, storage or temperature is constrained.", color = MaterialTheme.colorScheme.primary)
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Text("Available editing modules", fontWeight = FontWeight.Bold)
-                        EditingModule.values().take(assessment.module.ordinal + 1).forEach { module ->
-                            Text("${module.label}: ${module.description}")
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { refreshEditingAssessment() }, enabled = editingAssessment != null) { Text("Refresh") }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingDiagnosticsOpen = false }) { Text("Done") }
-            }
-        )
-    }
     if (premiumOpen) PremiumDialog(vm) { premiumOpen = false }
     if (insightsOpen) InsightsDialog(vm) { insightsOpen = false }
     if (deleteStage == 1) {

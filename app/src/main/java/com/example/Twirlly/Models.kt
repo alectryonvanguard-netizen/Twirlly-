@@ -583,8 +583,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Phone, app and storage information for finding problems. It holds no name, email or posts. */
-    fun diagnostics(): String = buildString {
+    /** Phone, app, storage and editing capability information. It holds no name, email or post content. */
+    fun diagnostics(device: EditingDeviceAssessment): String = buildString {
         val st = _settings.value
         appendLine("Twirlly diagnostics")
         appendLine("Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL)
@@ -592,6 +592,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         appendLine("Storage used: " + mediaBytes() + " of " + STORAGE_LIMIT + " bytes")
         appendLine("Premium: " + st.premium + ", keep watermark: " + st.keepWatermark + ", kids mode: " + st.kidsMode + ", bedtime: " + st.bedtimeOn + ", break hours: " + st.breakHours)
         appendLine("Watched today: " + ((watchLog[dayKey(System.currentTimeMillis())] ?: 0L) / 60) + " min")
+
+        val gles = if (device.glesVersion == 0) "unknown" else "${device.glesVersion shr 16}.${device.glesVersion and 0xffff}"
+        appendLine()
+        appendLine("Editing device assessment")
+        appendLine("Recommended module: " + device.module.label)
+        appendLine("Available modules: " + EditingModule.values().take(device.module.ordinal + 1).joinToString(", ") { it.label })
+        appendLine("RAM: " + device.availableRamMb + " MB available of " + device.totalRamMb + " MB")
+        appendLine("CPU cores: " + device.cpuCores)
+        appendLine("GPU: OpenGL ES " + gles)
+        appendLine("Available storage: " + device.freeStorageMb + " MB")
+        appendLine("Video decoding: " + if (device.hardwareDecoder) "hardware accelerated" else "software only")
+        appendLine("Video encoding: " + if (device.hardwareEncoder) "hardware accelerated" else "software only")
+        appendLine("Thermal state: " + device.thermalLabel)
+        appendLine("Performance guard: " + if (device.performanceLimited) "reduced editing demands" else "normal")
     }
 
     fun deleteDraft(id: Long) { _drafts.update { l -> l.filter { it.id != id } }; persist() }
