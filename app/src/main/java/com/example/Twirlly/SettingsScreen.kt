@@ -35,8 +35,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.border
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 @Composable
 private fun Section(title: String) = Text(
@@ -301,14 +299,10 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onEditProfile: () -> Un
                 Row3(Icons.Default.Gavel, "Terms of service", onClick = { legal = "terms" })
                 Row3(Icons.Default.Description, "Open-source licenses", onClick = { legal = "licenses" })
                 if (s.devMode) {
-                    Row3(Icons.Default.Build, "Copy diagnostics", "Phone, app, storage and editing capability info. No personal details.", onClick = {
-                        deleteScope.launch {
-                        val assessment = withContext(Dispatchers.IO) { assessEditingDevice(ctx) }
-                        val diagnostics = vm.diagnostics(assessment)
-                            (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
-                                .setPrimaryClip(android.content.ClipData.newPlainText("Twirlly diagnostics", diagnostics))
-                            toast("Diagnostics copied")
-                        }
+                    Row3(Icons.Default.Build, "Copy diagnostics", "Phone, app and storage info. No personal details.", onClick = {
+                        (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("Twirlly diagnostics", vm.diagnostics()))
+                        toast("Diagnostics copied")
                     })
                     Row3(Icons.Default.Delete, "Clean up unused files now", "Old recordings and unfinished exports", onClick = { vm.housekeeping(); vm.clearTemp(); toast("Cleaning up") })
                     Row3(Icons.Default.Timer, "Reset the watch timer", "Starts counting again from zero", onClick = { vm.endBreak(); toast("Timer reset") })
