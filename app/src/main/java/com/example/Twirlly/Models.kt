@@ -284,8 +284,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun ensureDemo() {
         viewModelScope.launch(Dispatchers.IO) {
             val demo = _videos.value.filter { !it.local }
-            if (demo.isEmpty() || demo.any { !File(it.url).exists() }) {
-                val fresh = DemoContent.build(ctx).map { f ->
+            val builtIn = DemoContent.build(ctx)
+            val byId = builtIn.associateBy { it.id }
+            val needsRefresh = demo.size != builtIn.size || demo.any { current ->
+                val replacement = byId[current.id]
+                replacement == null || replacement.url != current.url || !File(replacement.url).exists()
+            }
+            if (needsRefresh) {
+                val fresh = builtIn.map { f ->
                     demo.firstOrNull { it.id == f.id }?.let { o ->
                         f.copy(liked = o.liked, saved = o.saved, shares = o.shares, likes = o.likes, comments = o.comments)
                     } ?: f
