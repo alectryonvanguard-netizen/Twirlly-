@@ -30,14 +30,16 @@ import kotlinx.coroutines.tasks.await
 
 /** What the server knows about a post besides the video: AI label, activities, remix settings. Cached while the app runs. */
 object PostMeta {
-    class Meta(val ai: Boolean, val actCount: Int, val remixMode: String, val remixOf: String?, val remixOfUser: String?)
+    class Meta(val ai: Boolean, val actCount: Int, val remixMode: String, val remixOf: String?, val remixOfUser: String?, val duetOf: String? = null, val duetUser: String? = null, val duetLayout: String = "side")
     private val cache = HashMap<String, Meta>()
     suspend fun get(cid: String): Meta {
         cache[cid]?.let { return it }
         val m = try {
             val d = FirebaseFirestore.getInstance().collection("posts").document(cid).get().await()
             val ro = d.get("remixOf") as? Map<*, *>
-            Meta(d.getBoolean("ai") == true, (d.getLong("actCount") ?: 0L).toInt(), d.getString("remixMode") ?: "approval", ro?.get("postId") as? String, ro?.get("username") as? String)
+            val du = d.get("duetOf") as? Map<*, *>
+            Meta(d.getBoolean("ai") == true, (d.getLong("actCount") ?: 0L).toInt(), d.getString("remixMode") ?: "approval", ro?.get("postId") as? String, ro?.get("username") as? String,
+                du?.get("postId") as? String, du?.get("username") as? String, (du?.get("layout") as? String) ?: "side")
         } catch (e: Exception) { return Meta(false, 0, "approval", null, null) }
         cache[cid] = m
         return m
@@ -50,7 +52,7 @@ object Interact {
     class Act(val id: String, val type: String, val title: String, val options: List<String>, val deadline: Long, val open: Boolean, val result: Int)
     class Sug(val id: String, val uid: String, val username: String, val text: String, val status: String)
     class Sub(val id: String, val uid: String, val username: String, val postId: String, val status: String)
-    class Rmx(val id: String, val uid: String, val username: String, val status: String)
+    class Rmx(val id: String, val uid: String, val username: String, val status: String, val kind: String = "remix")
 
     private fun db() = FirebaseFirestore.getInstance()
     private fun me() = Cloud.uid()
@@ -154,7 +156,7 @@ object Interact {
         val q = if (owner) c.limit(100) else c.whereEqualTo("status", "approved").limit(100)
         return q.addSnapshotListener { s, e ->
             if (e != null || s == null) return@addSnapshotListener
-            on(s.documents.map { Rmx(it.id, it.getString("uid") ?: "", it.getString("username") ?: "", it.getString("status") ?: "pending") })
+            on(s.documents.map { Rmx(it.id, it.getString("uid") ?: "", it.getString("username") ?: "", it.getString("status") ?: "pending", it.getString("kind") ?: "remix") })
         }
     }
 
@@ -166,6 +168,20 @@ object Interact {
             bt.update(db().collection("posts").document(myPostId), "remixOf", mapOf("postId" to origPid, "uid" to origUid, "username" to origUser))
             bt.set(db().collection("posts").document(origPid).collection("remixes").document(myPostId),
                 hashMapOf("uid" to m, "username" to myUser, "status" to (if (mode == "open") "approved" else "pending"), "at" to FieldValue.serverTimestamp()))
+            bt.commit().await()
+            PostMeta.refresh(myPostId)
+            true
+        } catch (e: Exception) { false }
+    }
+
+    /** Marks one of your own posts as a duet with another post: the original plays next to yours. */
+    suspend fun linkDuet(origPid: String, origUid: String, origUser: String, myPostId: String, myUser: String, layout: String, mode: String): Boolean {
+        val m = me() ?: return false
+        return try {
+            val bt = db().batch()
+            bt.update(db().collection("posts").document(myPostId), "duetOf", mapOf("postId" to origPid, "uid" to origUid, "username" to origUser, "layout" to layout))
+            bt.set(db().collection("posts").document(origPid).collection("remixes").document(myPostId),
+                hashMapOf("uid" to m, "username" to myUser, "status" to (if (mode == "open") "approved" else "pending"), "kind" to "duet", "at" to FieldValue.serverTimestamp()))
             bt.commit().await()
             PostMeta.refresh(myPostId)
             true
@@ -206,6 +222,8 @@ fun InteractiveSheet(v: Video, vm: AppViewModel, onOpenPost: (String) -> Unit, o
     var meta by remember { mutableStateOf<PostMeta.Meta?>(null) }
     var addOpen by remember { mutableStateOf(false) }
     var pickRemix by remember { mutableStateOf(false) }
+    var pickDuet by remember { mutableStateOf(false) }
+    var duetLayout by remember { mutableStateOf("side") }
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(pid, tick) { PostMeta.refresh(pid); meta = PostMeta.get(pid) }
     DisposableEffect(pid) { val r = Interact.listenActs(pid) { acts = it }; onDispose { r.remove() } }
@@ -226,7 +244,7 @@ fun InteractiveSheet(v: Video, vm: AppViewModel, onOpenPost: (String) -> Unit, o
             // remix
             Text("Remix", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(top = 20.dp))
             if (owner) {
-                Text("Who can remix this post", color = Color.Gray, fontSize = 12.sp)
+                Text("Who can remix or duet this post", color = Color.Gray, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("off" to "Nobody", "approval" to "Ask me first", "open" to "Anyone").forEach { (k, n) -> FilterChip(selected = mode == k, onClick = { Interact.setRemixMode(pid, k); tick++ }, label = { Text(n) }) }
                 }
@@ -237,16 +255,17 @@ fun InteractiveSheet(v: Video, vm: AppViewModel, onOpenPost: (String) -> Unit, o
             if (v.project != null && (owner || mode != "off")) Button(onClick = {
                 if (RemixBridge.start(ctx, vm, v, pid, ownerUid, mode)) { toast("Remix started. Your editor opens with this edit."); onDismiss() } else toast("Could not start the remix")
             }, modifier = Modifier.padding(top = 6.dp)) { Text("✂️  Remix this edit") }
+            if (!owner && mode != "off") Button(onClick = { pickDuet = true }, modifier = Modifier.padding(top = 6.dp)) { Text("🎭  Duet this video") }
             val approved = remixes.filter { it.status == "approved" }
             if (approved.isNotEmpty()) {
                 Text("Contributors", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    approved.forEach { r -> Text("🔁 @" + r.username, color = Color.White, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0x337B2FF7)).clickable { onOpenPost(r.id) }.padding(horizontal = 12.dp, vertical = 6.dp)) }
+                    approved.forEach { r -> Text((if (r.kind == "duet") "🎭 @" else "🔁 @") + r.username, color = Color.White, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0x337B2FF7)).clickable { onOpenPost(r.id) }.padding(horizontal = 12.dp, vertical = 6.dp)) }
                 }
             }
             if (owner) remixes.filter { it.status == "pending" }.forEach { r ->
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("@" + r.username + " wants to remix", color = Color.White, modifier = Modifier.weight(1f).clickable { onOpenPost(r.id) })
+                    Text("@" + r.username + (if (r.kind == "duet") " wants to duet" else " wants to remix"), color = Color.White, modifier = Modifier.weight(1f).clickable { onOpenPost(r.id) })
                     TextButton(onClick = { Interact.moderateRemix(pid, r.id, "approved") }) { Text("Approve") }
                     TextButton(onClick = { Interact.moderateRemix(pid, r.id, "rejected") }) { Text("Reject", color = Color(0xFFFF6B6B)) }
                 }
@@ -256,6 +275,31 @@ fun InteractiveSheet(v: Video, vm: AppViewModel, onOpenPost: (String) -> Unit, o
     if (addOpen) AddActivityDialog(onDismiss = { addOpen = false }) { type, title, opts, deadline ->
         addOpen = false
         scope.launch { val ok = Interact.createAct(pid, type, title, opts, deadline); toast(if (ok) "Added" else "Could not add it"); tick++ }
+    }
+    if (pickDuet) {
+        val mine = myVideos.filter { it.local && it.cloudId != null && !it.story && it.cloudId != pid }
+        AlertDialog(
+            onDismissRequest = { pickDuet = false }, confirmButton = { TextButton(onClick = { pickDuet = false }) { Text("Close") } },
+            title = { Text("Duet with @" + v.user) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("Layout", fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = duetLayout == "side", onClick = { duetLayout = "side" }, label = { Text("Side by side") })
+                        FilterChip(selected = duetLayout == "pip", onClick = { duetLayout = "pip" }, label = { Text("Small window") })
+                    }
+                    Text("Post your video first, then pick it here.", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp))
+                    if (mine.isEmpty()) Text("You have no posted videos yet.", color = Color.Gray)
+                    mine.forEach { m ->
+                        Text(m.caption.ifBlank { "Video" }, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().clickable {
+                            pickDuet = false
+                            scope.launch { val ok = Interact.linkDuet(pid, ownerUid, v.user, m.cloudId!!, profile.name, duetLayout, mode); toast(if (ok) "Duet added" else "Could not add it. A post can only be linked once."); tick++ }
+                        }.padding(vertical = 10.dp))
+                        HorizontalDivider()
+                    }
+                }
+            }
+        )
     }
     if (pickRemix) {
         val mine = myVideos.filter { it.local && it.cloudId != null && !it.story && it.cloudId != pid }
