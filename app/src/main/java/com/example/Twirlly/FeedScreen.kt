@@ -85,6 +85,7 @@ fun FeedScreen(vm: AppViewModel, onOpenProfile: () -> Unit, onUser: (Video) -> U
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         PushHost()
         CrashHost()
+        RemixHost(vm)
         FeedPager(vm, list, 0, null, onOpenProfile, onUser, paused, ads = Features.on("ads", flags), onApps = if (Features.on("miniapps", flags)) ({ showHub = true }) else null)
         if (showHub) MiniAppsScreen(vm, onClose = { showHub = false }, onOpen = { ids, st -> showHub = false; viewer = ids to st })
         viewer?.let { (ids, st) ->
@@ -258,6 +259,9 @@ fun VideoPage(v: Video, active: Boolean, vm: AppViewModel, onUser: (Video) -> Un
     val dramaOpen by vm.drama.collectAsState()
     val breakOn by vm.breakDue.collectAsState()
     val landscapeOn by vm.landscape.collectAsState()
+    var showJoin by remember { mutableStateOf(false) }
+    var openedId by remember { mutableStateOf<Long?>(null) }
+    val remoteAll by vm.remote.collectAsState()
     val awakeView = androidx.compose.ui.platform.LocalView.current
     val awake = active && !paused && dramaOpen == null && !breakOn && !landscapeOn && AppState.foreground
     DisposableEffect(awake) { awakeView.keepScreenOn = awake; onDispose { awakeView.keepScreenOn = false } }
@@ -343,6 +347,14 @@ fun VideoPage(v: Video, active: Boolean, vm: AppViewModel, onUser: (Video) -> Un
             Text("@${v.user}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
             val isAi by produceState(false, v.cloudId) { value = v.cloudId?.let { AiLabel.isAi(it) } ?: false }
             if (isAi) { Spacer(Modifier.height(4.dp)); AiTag() }
+            val postMeta by produceState<PostMeta.Meta?>(null, v.cloudId) { value = v.cloudId?.let { PostMeta.get(it) } }
+            postMeta?.let { pm ->
+                val orig = pm.remixOf
+                if (orig != null) Text("🔁 Remix of @" + (pm.remixOfUser ?: ""), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(50)).background(Color(0x99000000)).clickable { scope.launch { vm.openLinkedPost(orig)?.let { openedId = it } } }.padding(horizontal = 9.dp, vertical = 3.dp))
+                if (pm.actCount > 0) Text("🗳 Join in", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(50)).background(Color(0xCCFF2D87)).clickable { showJoin = true }.padding(horizontal = 9.dp, vertical = 3.dp))
+            }
             Spacer(Modifier.height(6.dp))
             Text(v.caption, color = Color.White, maxLines = 3, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(8.dp))
@@ -368,6 +380,7 @@ fun VideoPage(v: Video, active: Boolean, vm: AppViewModel, onUser: (Video) -> Un
             Action(Icons.Default.Favorite, fmt(v.likes), if (v.liked) Color(0xFFFF2D87) else Color.White) { vm.toggleLike(v.id) }
             Action(Icons.Default.ChatBubble, fmt(v.comments.size), Color.White) { showComments = true }
             Action(Icons.Default.Bookmark, if (v.saved) "Saved" else "Save", if (v.saved) Color(0xFFFFC107) else Color.White) { vm.toggleSave(v.id) }
+            if (v.cloudId != null) Action(Icons.Default.Poll, "Join", Color.White) { showJoin = true }
             Action(Icons.Default.Share, fmt(v.shares), Color.White) { showShare = true }
         }
 
@@ -380,6 +393,13 @@ fun VideoPage(v: Video, active: Boolean, vm: AppViewModel, onUser: (Video) -> Un
     }
 
     if (showShare) ShareSheet(v, vm) { showShare = false }
+    if (showJoin) InteractiveSheet(v, vm, onOpenPost = { cid -> showJoin = false; scope.launch { vm.openLinkedPost(cid)?.let { openedId = it } } }, onDismiss = { showJoin = false })
+    openedId?.let { oid ->
+        val vlist = (vids + remoteAll).filter { it.id == oid }
+        androidx.compose.ui.window.Dialog(onDismissRequest = { openedId = null }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            Box(Modifier.fillMaxSize().background(Color.Black)) { FeedPager(vm, vlist, 0, onClose = { openedId = null }) }
+        }
+    }
     if (showComments) {
         ModalBottomSheet(onDismissRequest = { showComments = false }, containerColor = Color(0xFF1A1A1A)) {
             CommentsSheet(v, vm)
