@@ -7,6 +7,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -56,18 +57,8 @@ import kotlinx.coroutines.tasks.await
  * Both live in the Firestore collection "communities"; "kind" tells them apart.
  */
 object Groups {
-    class Community(
-        val id: String,
-        val kind: String,
-        val name: String,
-        val desc: String,
-        val topic: String,
-        val rules: String,
-        val ownerUid: String,
-        val joinMode: String,
-        val avatarUrl: String?,
-        val accent: Long
-    )
+    class Community(val id: String, val kind: String, val name: String, val desc: String, val topic: String, val rules: String, val ownerUid: String, val joinMode: String,
+        val avatarUrl: String? = null, val coverUrl: String? = null, val accent: Long = 0L, val announcement: String = "")
     class Mine(val id: String, val name: String, val kind: String, val role: String)
     class Member(val uid: String, val name: String, val role: String)
     class CPost(val id: String, val postId: String, val uid: String, val username: String, val caption: String, val cover: String?, val pinned: Boolean)
@@ -99,7 +90,7 @@ object Groups {
         if (!d.exists()) return null
         return Community(d.id, d.getString("kind") ?: "community", d.getString("name") ?: "Community", d.getString("desc") ?: "", d.getString("topic") ?: "",
             d.getString("rules") ?: "", d.getString("ownerUid") ?: "", d.getString("joinMode") ?: "open",
-            d.getString("avatarUrl"), d.getLong("accent") ?: 0L)
+            d.getString("avatarUrl"), d.getString("coverUrl"), d.getLong("accent") ?: 0L, d.getString("announcement") ?: "")
     }
 
     suspend fun get(cid: String): Community? = try { parse(db().collection("communities").document(cid).get().await()) } catch (e: Exception) { null }
@@ -241,8 +232,44 @@ object Groups {
         } catch (_: Exception) {}
     }
 
-    fun updateInfo(cid: String, desc: String, rules: String, joinMode: String) {
-        try { db().collection("communities").document(cid).update(mapOf("desc" to desc.trim().take(300), "rules" to rules.trim().take(800), "joinMode" to joinMode)) } catch (_: Exception) {}
+    fun updateInfo(cid: String, desc: String, rules: String, joinMode: String, announcement: String, accent: Long, avatarUrl: String?, coverUrl: String?) {
+        val m = hashMapOf<String, Any>("desc" to desc.trim().take(300), "rules" to rules.trim().take(800), "joinMode" to joinMode, "announcement" to announcement.trim().take(300), "accent" to accent)
+        if (avatarUrl != null) m["avatarUrl"] = avatarUrl
+        if (coverUrl != null) m["coverUrl"] = coverUrl
+        try { db().collection("communities").document(cid).update(m) } catch (_: Exception) {}
+    }
+
+    class CEvent(val id: String, val title: String, val startsAt: Long, val place: String)
+
+    fun listenEvents(cid: String, onList: (List<CEvent>) -> Unit): ListenerRegistration =
+        db().collection("communities").document(cid).collection("events").orderBy("startsAt").limit(40).addSnapshotListener { s, e ->
+            if (e != null || s == null) return@addSnapshotListener
+            onList(s.documents.map { CEvent(it.id, it.getString("title") ?: "", it.getLong("startsAt") ?: 0L, it.getString("place") ?: "") })
+        }
+
+    suspend fun createEvent(cid: String, title: String, startsAt: Long, place: String): Boolean {
+        val m = me() ?: return false
+        return try {
+            db().collection("communities").document(cid).collection("events").add(hashMapOf("title" to title.trim().take(60), "startsAt" to startsAt, "place" to place.trim().take(80), "by" to m, "at" to FieldValue.serverTimestamp())).await()
+            true
+        } catch (e: Exception) { false }
+    }
+
+    fun deleteEvent(cid: String, eid: String) { try { db().collection("communities").document(cid).collection("events").document(eid).delete() } catch (_: Exception) {} }
+
+    suspend fun goingCount(cid: String, eid: String): Long = try {
+        db().collection("communities").document(cid).collection("events").document(eid).collection("rsvps").count().get(AggregateSource.SERVER).await().count
+    } catch (e: Exception) { 0L }
+
+    suspend fun amGoing(cid: String, eid: String): Boolean {
+        val m = me() ?: return false
+        return try { db().collection("communities").document(cid).collection("events").document(eid).collection("rsvps").document(m).get().await().exists() } catch (e: Exception) { false }
+    }
+
+    suspend fun rsvp(cid: String, eid: String, on: Boolean) {
+        val m = me() ?: return
+        val ref = db().collection("communities").document(cid).collection("events").document(eid).collection("rsvps").document(m)
+        try { if (on) ref.set(hashMapOf("at" to FieldValue.serverTimestamp())).await() else ref.delete().await() } catch (_: Exception) {}
     }
 }
 
@@ -253,8 +280,9 @@ private val GBRAND = Brush.horizontalGradient(listOf(Color(0xFFFF2D87), Color(0x
 private fun letterBadge(name: String) = (name.trim().firstOrNull() ?: '?').uppercaseChar().toString()
 
 @Composable
-private fun CBadge(name: String, size: Int) {
-    Box(Modifier.size(size.dp).clip(CircleShape).background(GBRAND), contentAlignment = Alignment.Center) {
+private fun CBadge(name: String, size: Int, url: String? = null, accent: Long = 0L) {
+    if (!url.isNullOrBlank()) { AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size.dp).clip(CircleShape)); return }
+    Box(Modifier.size(size.dp).clip(CircleShape).background(if (accent != 0L) Brush.linearGradient(listOf(Color(accent), Color(0xFF7B2FF7))) else GBRAND), contentAlignment = Alignment.Center) {
         Text(letterBadge(name), color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size / 2.2f).sp)
     }
 }
@@ -317,7 +345,7 @@ fun CommunitiesScreen(vm: AppViewModel, onBack: () -> Unit, onOpen: (List<Long>,
             LazyColumn(Modifier.weight(1f)) {
                 items(list, key = { it.id }) { c ->
                     Row(Modifier.fillMaxWidth().clickable { openId = c.id }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        CBadge(c.name, 46)
+                        CBadge(c.name, 46, c.avatarUrl, c.accent)
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                             Text(c.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text((if (c.topic.isNotBlank()) c.topic + " · " else "") + c.desc, fontSize = 12.sp, color = Color.Gray, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -415,12 +443,17 @@ fun CommunityScreen(cid: String, vm: AppViewModel, onBack: () -> Unit, onOpen: (
     DisposableEffect(cid) { val r = Groups.listenPosts(cid) { posts = it }; onDispose { r.remove() } }
     if (com == null) { Box(Modifier.fillMaxSize().statusBarsPadding(), contentAlignment = Alignment.Center) { Text("Loading...", color = Color.Gray) }; return }
     val isGroup = com.kind == "group"
-    val tabs = if (isGroup) listOf("Chat", "Members") else listOf("Posts", "Chat", "Members")
+    val tabs = if (isGroup) listOf("Chat", "Members") else listOf("Posts", "Chat", "Events", "Members")
+    val accentColor = if (com.accent != 0L) Color(com.accent) else Color(0xFF7B2FF7)
     val tabName = tabs[tab.coerceIn(0, tabs.lastIndex)]
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+        Box(Modifier.fillMaxWidth().height(if (com.coverUrl.isNullOrBlank() && com.accent == 0L) 0.dp else 110.dp).background(Brush.linearGradient(listOf(accentColor, Color(0xFF14141C))))) {
+            if (!com.coverUrl.isNullOrBlank()) AsyncImage(model = com.coverUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))))
+        }
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-            CBadge(com.name, 40)
+            CBadge(com.name, 44, com.avatarUrl, com.accent)
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Text(com.name, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text((if (isGroup) "Group chat" else "Community") + " · " + count + " members" + (if (com.topic.isNotBlank()) " · " + com.topic else ""), fontSize = 12.sp, color = Color.Gray)
@@ -435,6 +468,7 @@ fun CommunityScreen(cid: String, vm: AppViewModel, onBack: () -> Unit, onOpen: (
                 }
             }
         }
+        if (com.announcement.isNotBlank()) Text("📢  " + com.announcement, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(accentColor.copy(alpha = 0.18f)).padding(10.dp))
         if (!isMember) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 if (com.desc.isNotBlank()) Text(com.desc, fontSize = 14.sp)
@@ -480,6 +514,7 @@ fun CommunityScreen(cid: String, vm: AppViewModel, onBack: () -> Unit, onOpen: (
                         }
                     }
                 }
+                "Events" -> EventsTab(cid, isMember, isMod)
                 "Chat" -> if (isMember) GroupChatView(cid, role ?: "member", profile.name) else Text("Join to read and write in the chat.", color = Color.Gray, modifier = Modifier.padding(24.dp))
                 else -> LazyColumn(Modifier.fillMaxSize()) {
                     if (!isMember && !(com.kind == "community")) item { Text("Members are only visible to members.", color = Color.Gray, modifier = Modifier.padding(24.dp)) }
@@ -521,18 +556,41 @@ fun CommunityScreen(cid: String, vm: AppViewModel, onBack: () -> Unit, onOpen: (
     if (edit) {
         var d by remember { mutableStateOf(com.desc) }
         var r by remember { mutableStateOf(com.rules) }
+        var an by remember { mutableStateOf(com.announcement) }
         var ap by remember { mutableStateOf(com.joinMode == "approval") }
+        var acc by remember { mutableLongStateOf(com.accent) }
+        var av by remember { mutableStateOf(com.avatarUrl) }
+        var cv by remember { mutableStateOf(com.coverUrl) }
+        var upl by remember { mutableStateOf(false) }
+        val pickAv = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u -> if (u != null) scope.launch { upl = true; av = CloudChat.uploadMedia(ctx, u, false) { }?.first ?: av; upl = false } }
+        val pickCv = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u -> if (u != null) scope.launch { upl = true; cv = CloudChat.uploadMedia(ctx, u, false) { }?.first ?: cv; upl = false } }
         AlertDialog(
             onDismissRequest = { edit = false },
             title = { Text("Edit community") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(d, { d = it.take(300) }, label = { Text("About") }, modifier = Modifier.fillMaxWidth())
+                    Box(Modifier.fillMaxWidth().height(90.dp).clip(RoundedCornerShape(14.dp)).background(Color(0x33888888)).clickable { pickCv.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, contentAlignment = Alignment.Center) {
+                        if (!cv.isNullOrBlank()) AsyncImage(model = cv, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        Text(if (cv.isNullOrBlank()) "Tap to add a background" else "Tap to change the background", color = Color.White, fontSize = 12.sp, modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0x88000000)).padding(horizontal = 10.dp, vertical = 4.dp))
+                    }
+                    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.clickable { pickAv.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { CBadge(com.name, 56, av, acc) }
+                        TextButton(onClick = { pickAv.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Change picture") }
+                        if (upl) Text("Uploading...", color = Color.Gray, fontSize = 12.sp)
+                    }
+                    Text("Colour", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0xFFFF2D87, 0xFF7B2FF7, 0xFF00E5FF, 0xFF69F0AE, 0xFFFFD740, 0xFFFF6D00, 0xFFFF5252, 0xFF448AFF).forEach { c ->
+                            Box(Modifier.size(34.dp).clip(CircleShape).background(Color(c)).then(if (acc == c) Modifier.border(3.dp, Color.White, CircleShape) else Modifier).clickable { acc = c })
+                        }
+                    }
+                    OutlinedTextField(d, { d = it.take(300) }, label = { Text("About") }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                    OutlinedTextField(an, { an = it.take(300) }, label = { Text("Announcement (shown at the top)") }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
                     OutlinedTextField(r, { r = it.take(800) }, label = { Text("Rules") }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) { Text("Moderators approve new members", Modifier.weight(1f)); Switch(checked = ap, onCheckedChange = { ap = it }) }
                 }
             },
-            confirmButton = { TextButton(onClick = { Groups.updateInfo(cid, d, r, if (ap) "approval" else "open"); scope.launch { c = Groups.get(cid) }; edit = false }) { Text("Save") } },
+            confirmButton = { TextButton(enabled = !upl, onClick = { Groups.updateInfo(cid, d, r, if (ap) "approval" else "open", an, acc, av, cv); scope.launch { kotlinx.coroutines.delay(600); c = Groups.get(cid) }; edit = false }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { edit = false }) { Text("Cancel") } }
         )
     }
@@ -656,5 +714,67 @@ private fun GroupChatView(cid: String, role: String, myName: String) {
             Safety.report("message", m.from, m.name, reason, chatId = cid, context = msgs.takeLast(6).map { "@" + it.name + ": " + it.text.ifBlank { "[" + it.kind + "]" } })
             toast("Thank you. We will review it.")
         }
+    }
+}
+
+@Composable
+private fun EventsTab(cid: String, isMember: Boolean, isMod: Boolean) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var events by remember { mutableStateOf<List<Groups.CEvent>>(emptyList()) }
+    var counts by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    var mine by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var add by remember { mutableStateOf(false) }
+    var tick by remember { mutableIntStateOf(0) }
+    DisposableEffect(cid) { val r = Groups.listenEvents(cid) { events = it }; onDispose { r.remove() } }
+    LaunchedEffect(events, tick) {
+        counts = events.associate { it.id to Groups.goingCount(cid, it.id) }
+        mine = events.filter { Groups.amGoing(cid, it.id) }.map { it.id }.toSet()
+    }
+    Column(Modifier.fillMaxSize()) {
+        if (isMod) Button(onClick = { add = true }, modifier = Modifier.padding(12.dp)) { Text("New event") }
+        if (events.isEmpty()) Text("No events yet.", color = Color.Gray, modifier = Modifier.padding(24.dp))
+        LazyColumn(Modifier.weight(1f)) {
+            items(events, key = { it.id }) { e ->
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(RoundedCornerShape(16.dp)).background(Color(0x22888888)).padding(14.dp)) {
+                    Text(e.title, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("🗓  " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(e.startsAt)), fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                    if (e.place.isNotBlank()) Text("📍  " + e.place, fontSize = 13.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                        Text((counts[e.id] ?: 0L).toString() + " going", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        if (isMember) {
+                            val going = e.id in mine
+                            if (going) OutlinedButton(onClick = { scope.launch { Groups.rsvp(cid, e.id, false); tick++ } }) { Text("Going ✓") }
+                            else Button(onClick = { scope.launch { Groups.rsvp(cid, e.id, true); tick++ } }) { Text("I'm going") }
+                        }
+                        if (isMod) TextButton(onClick = { Groups.deleteEvent(cid, e.id) }) { Text("Delete", color = Color(0xFFFF6B6B)) }
+                    }
+                }
+            }
+        }
+    }
+    if (add) {
+        var title by remember { mutableStateOf("") }
+        var place by remember { mutableStateOf("") }
+        val cal = remember { java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, 1); set(java.util.Calendar.MINUTE, 0) } }
+        var label by remember { mutableStateOf("Pick date and time") }
+        AlertDialog(
+            onDismissRequest = { add = false },
+            title = { Text("New event") },
+            text = {
+                Column {
+                    OutlinedTextField(title, { title = it.take(60) }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(place, { place = it.take(80) }, label = { Text("Place or link") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                    OutlinedButton(onClick = {
+                        android.app.DatePickerDialog(ctx, { _, y, m, d ->
+                            cal.set(y, m, d)
+                            android.app.TimePickerDialog(ctx, { _, h, min -> cal.set(java.util.Calendar.HOUR_OF_DAY, h); cal.set(java.util.Calendar.MINUTE, min); label = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(cal.time) }, 18, 0, true).show()
+                        }, cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH), cal.get(java.util.Calendar.DAY_OF_MONTH)).show()
+                    }, modifier = Modifier.padding(top = 8.dp)) { Text(label) }
+                }
+            },
+            confirmButton = { TextButton(enabled = title.isNotBlank(), onClick = { scope.launch { Groups.createEvent(cid, title, cal.timeInMillis, place); add = false } }) { Text("Create") } },
+            dismissButton = { TextButton(onClick = { add = false }) { Text("Cancel") } }
+        )
     }
 }
