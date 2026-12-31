@@ -1,4 +1,4 @@
-package com.cipher.twirlly
+package com.example.twirlly
 
 import android.net.Uri
 import android.widget.Toast
@@ -593,6 +593,7 @@ private fun EditorBody(vm: AppViewModel, uris: List<Uri>, draft: String?, onClos
     var emojiOpen by remember { mutableStateOf(false) }
     var fxOpen by remember { mutableStateOf(false) }
     var templatesOpen by remember { mutableStateOf(false) }
+    var proOpen by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
     var exportPct by remember { mutableIntStateOf(0) }
     // background safety copy of the edit every 20 seconds; removed when you leave the editor normally
@@ -1356,6 +1357,7 @@ private fun EditorBody(vm: AppViewModel, uris: List<Uri>, draft: String?, onClos
                 ToolButton(Icons.Default.Animation, "Animations", showPanel && tab == 4) { openTab(4) }
                 ToolButton(Icons.Default.SwapHoriz, "Transition", showPanel && tab == 5) { openTab(5) }
                 ToolButton(Icons.Default.Speed, "Speed", showPanel && tab == 6) { openTab(6) }
+                ToolButton(Icons.Default.Build, "Pro tools") { proOpen = true }
                 ToolButton(Icons.Default.ContentCopy, "Duplicate") {
                     val copy = sc.copy(id = System.nanoTime())
                     change { p -> p.copy(clips = p.clips.flatMap { if (it.id == sc.id) listOf(it, copy) else listOf(it) }) }
@@ -1411,6 +1413,7 @@ private fun EditorBody(vm: AppViewModel, uris: List<Uri>, draft: String?, onClos
                 ToolButton(Icons.Default.Star, "Effects") { fxOpen = true }
                 ToolButton(Icons.Default.AspectRatio, "Shape") { ratioOpen = true }
                 ToolButton(Icons.Default.AutoAwesome, "Templates") { templatesOpen = true }
+                ToolButton(Icons.Default.Build, "Pro tools") { proOpen = true }
                 ToolButton(Icons.Default.Mic, "Voice") {
                     if (!premium && project.audios.size >= 2) premiumPrompt = true
                     else if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) voiceOpen = true
@@ -1565,6 +1568,11 @@ private fun EditorBody(vm: AppViewModel, uris: List<Uri>, draft: String?, onClos
             confirmButton = { TextButton(onClick = { ratioOpen = false }) { Text("Close") } }
         )
     }
+    if (proOpen) ProToolsSheet(
+        project, t, premium, selClip, vm.profile.value.name,
+        change = { f -> change(f) }, toast = { toast(it) },
+        needPremium = { premiumPrompt = true }, onClose = { proOpen = false }
+    )
     if (premiumPrompt) PremiumDialog(vm) { premiumPrompt = false }
     if (showDiscard) {
         AlertDialog(
