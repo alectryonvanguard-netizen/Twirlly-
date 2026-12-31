@@ -12,23 +12,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.firestore.FirebaseFirestore
-import kotlinx.coroutines.tasks.await
 
 /** "AI-generated" labels. The creator can add the label to their own post, and the Twirlly team can add it too. */
 object AiLabel {
-    private val cache = HashMap<String, Boolean>()
-
-    suspend fun isAi(cloudId: String): Boolean {
-        cache[cloudId]?.let { return it }
-        val v = try { FirebaseFirestore.getInstance().collection("posts").document(cloudId).get().await().getBoolean("ai") == true } catch (e: Exception) { return false }
-        cache[cloudId] = v
-        return v
-    }
+    suspend fun isAi(cloudId: String): Boolean = PostMeta.get(cloudId).ai
 
     fun set(cloudId: String, on: Boolean) {
         try {
             FirebaseFirestore.getInstance().collection("posts").document(cloudId).update(mapOf("ai" to on, "aiBy" to "creator"))
-            cache[cloudId] = on
+            PostMeta.refresh(cloudId)
         } catch (_: Exception) {}
     }
 }
