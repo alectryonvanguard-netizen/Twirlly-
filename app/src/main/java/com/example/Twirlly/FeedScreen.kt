@@ -262,6 +262,12 @@ fun VideoPage(v: Video, active: Boolean, vm: AppViewModel, onUser: (Video) -> Un
     var showJoin by remember { mutableStateOf(false) }
     var openedId by remember { mutableStateOf<Long?>(null) }
     val remoteAll by vm.remote.collectAsState()
+    var showReact by remember { mutableStateOf(false) }
+    val duetMeta by produceState<PostMeta.Meta?>(null, v.cloudId) { value = v.cloudId?.let { PostMeta.get(it) } }
+    var duetOrig by remember(v.id) { mutableStateOf<Video?>(null) }
+    LaunchedEffect(duetMeta?.duetOf) {
+        duetMeta?.duetOf?.let { p0 -> vm.openLinkedPost(p0)?.let { id0 -> duetOrig = (vm.videos.value + vm.remote.value).firstOrNull { x -> x.id == id0 } } }
+    }
     val awakeView = androidx.compose.ui.platform.LocalView.current
     val awake = active && !paused && dramaOpen == null && !breakOn && !landscapeOn && AppState.foreground
     DisposableEffect(awake) { awakeView.keepScreenOn = awake; onDispose { awakeView.keepScreenOn = false } }
@@ -290,6 +296,12 @@ fun VideoPage(v: Video, active: Boolean, vm: AppViewModel, onUser: (Video) -> Un
             )
         }
     ) {
+        val duet = duetOrig
+        val duetSide = duet != null && (duetMeta?.duetLayout ?: "side") == "side"
+        val duetPip = duet != null && !duetSide
+        val duetPlaying = active && !paused && dramaOpen == null && !breakOn && !landscapeOn
+        if (duet != null && duetSide) Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().fillMaxWidth(0.5f)) { DuetOriginal(duet, duetPlaying) }
+        Box(if (duetSide) Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.5f) else Modifier.fillMaxSize()) {
         if (proj != null) {
             ProjectPlayer(proj, v.id, active && !paused && dramaOpen == null && !breakOn && !landscapeOn, settings.muted) { progress = it }
         } else if (v.isImage) {
@@ -325,6 +337,9 @@ fun VideoPage(v: Video, active: Boolean, vm: AppViewModel, onUser: (Video) -> Un
         } else {
             PlayerLayer(v, active && !paused && dramaOpen == null && !breakOn && !landscapeOn, settings.muted) { progress = it }
         }
+        }
+        if (duet != null && duetPip) Box(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(top = 96.dp, start = 12.dp).size(118.dp, 168.dp).clip(RoundedCornerShape(14.dp))) { DuetOriginal(duet, duetPlaying) }
+        LiveReactionsLayer(v.cloudId, active, showReact) { showReact = false }
         if (paused && (!v.isImage || isAlbum)) Icon(Icons.Default.PlayArrow, null, tint = Color.White.copy(alpha = .7f),
             modifier = Modifier.align(Alignment.Center).size(88.dp))
         AnimatedVisibility(heart, Modifier.align(Alignment.Center), enter = scaleIn(), exit = fadeOut()) {
@@ -380,7 +395,11 @@ fun VideoPage(v: Video, active: Boolean, vm: AppViewModel, onUser: (Video) -> Un
             Action(Icons.Default.Favorite, fmt(v.likes), if (v.liked) Color(0xFFFF2D87) else Color.White) { vm.toggleLike(v.id) }
             Action(Icons.Default.ChatBubble, fmt(v.comments.size), Color.White) { showComments = true }
             Action(Icons.Default.Bookmark, if (v.saved) "Saved" else "Save", if (v.saved) Color(0xFFFFC107) else Color.White) { vm.toggleSave(v.id) }
-            if (v.cloudId != null) Action(Icons.Default.Poll, "Join", Color.White) { showJoin = true }
+            if (v.cloudId != null) Action(Icons.Default.EmojiEmotions, "React", Color.White) { showReact = !showReact }
+            Action(Icons.Default.Poll, "Join", Color.White) {
+                if (v.cloudId != null) showJoin = true
+                else android.widget.Toast.makeText(ctx, "Votes, ideas and remixes work on videos that are posted online. This video is not online yet.", android.widget.Toast.LENGTH_LONG).show()
+            }
             Action(Icons.Default.Share, fmt(v.shares), Color.White) { showShare = true }
         }
 
