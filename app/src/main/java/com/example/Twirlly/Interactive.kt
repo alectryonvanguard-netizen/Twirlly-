@@ -234,6 +234,9 @@ fun InteractiveSheet(v: Video, vm: AppViewModel, onOpenPost: (String) -> Unit, o
                 Button(onClick = { pickRemix = true }) { Text("🔁  Add my video as a remix") }
                 Text(if (mode == "open") "Your remix shows here right away." else "Your remix shows here after the creator approves it.", color = Color.Gray, fontSize = 12.sp)
             } else Text("The creator turned remixes off for this post.", color = Color.Gray, fontSize = 13.sp)
+            if (v.project != null && (owner || mode != "off")) Button(onClick = {
+                if (RemixBridge.start(ctx, vm, v, pid, ownerUid, mode)) { toast("Remix started. Your editor opens with this edit."); onDismiss() } else toast("Could not start the remix")
+            }, modifier = Modifier.padding(top = 6.dp)) { Text("✂️  Remix this edit") }
             val approved = remixes.filter { it.status == "approved" }
             if (approved.isNotEmpty()) {
                 Text("Contributors", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
