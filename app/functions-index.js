@@ -105,24 +105,46 @@ function shell(host, path, title, desc, image) {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${esc(title)}</title><meta name="description" content="${esc(desc)}">
 <link rel="canonical" href="${esc(url)}"><meta name="theme-color" content="#0a0a0f">
-<meta property="og:site_name" content="Twirlly"><meta property="og:type" content="video.other">
+<meta property="og:site_name" content="Twali"><meta property="og:type" content="video.other">
 <meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:url" content="${esc(url)}">
 ${image ? `<meta property="og:image" content="${esc(image)}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${esc(image)}">` : `<meta name="twitter:card" content="summary">`}
 <meta name="twitter:title" content="${esc(title)}"><meta name="twitter:description" content="${esc(desc)}">
-<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon-192.png"><link rel="stylesheet" href="/style.css"></head>
-<body><header id="top"></header><main id="view"><noscript><p>${esc(title)}</p><p>${esc(desc)}</p></noscript></main><div id="modal" hidden></div>
+<link rel="icon" href="/icon-192.png"><link rel="stylesheet" href="/style.css"></head>
+<body><div id="app"><nav id="nav"></nav><div id="col"><header id="top"></header><main id="view"><noscript><p>${esc(title)}</p><p>${esc(desc)}</p></noscript></main></div></div><div id="modal" hidden></div>
 <script type="module" src="/app.js"></script></body></html>`;
+}
+
+
+// The website is one file (index.html). Link pages take it and add the preview tags for this post or profile.
+let cachedShell = { html: "", at: 0 };
+async function getShell(host) {
+  if (cachedShell.html && Date.now() - cachedShell.at < 300000) return cachedShell.html;
+  const r = await fetch("https://" + host + "/index.html");
+  if (!r.ok) throw new Error("no shell");
+  cachedShell = { html: await r.text(), at: Date.now() };
+  return cachedShell.html;
+}
+function withMeta(html, host, path, title, desc, image) {
+  const url = "https://" + host + path;
+  const meta = `<link rel="canonical" href="${esc(url)}"><meta property="og:site_name" content="Twali"><meta property="og:type" content="video.other">
+<meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:url" content="${esc(url)}">
+${image ? `<meta property="og:image" content="${esc(image)}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${esc(image)}">` : `<meta name="twitter:card" content="summary">`}
+<meta name="twitter:title" content="${esc(title)}"><meta name="twitter:description" content="${esc(desc)}">`;
+  return html
+    .replace(/<title>[\s\S]*?<\/title>/, "<title>" + esc(title) + "</title>")
+    .replace(/<meta name="description"[^>]*>/, '<meta name="description" content="' + esc(desc) + '">')
+    .replace("</head>", meta + "</head>");
 }
 
 exports.share = onRequest(async (req, res) => {
   const parts = req.path.split("/").filter(Boolean);
-  let title = "Twirlly", desc = "Create. Edit. Share.", image = "";
+  let title = "Twali", desc = "Watch Twirlly videos, dramas and creators on the web.", image = "";
   try {
     if (parts[0] === "v" && parts[1]) {
       const d = await db.collection("posts").doc(parts[1]).get();
       if (d.exists) {
         const p = d.data();
-        title = "@" + p.username + " on Twirlly";
+        title = "@" + p.username + " | Twali";
         desc = String(p.caption || "").slice(0, 200) || "Watch on Twirlly";
         image = p.cover || "";
       }
@@ -130,14 +152,20 @@ exports.share = onRequest(async (req, res) => {
       const n = await db.collection("usernames").doc(String(parts[1]).toLowerCase()).get();
       if (n.exists) {
         const u = (await db.collection("users").doc(n.data().uid).get()).data() || {};
-        title = (u.displayName || u.username) + " (@" + u.username + ") on Twirlly";
+        title = (u.displayName || u.username) + " (@" + u.username + ") | Twali";
         desc = String(u.bio || "").slice(0, 200) || "See their videos on Twirlly";
         image = u.avatarUrl || "";
       }
     }
   } catch (e) { /* show the plain page */ }
   res.set("Cache-Control", "public, max-age=300, s-maxage=600");
-  res.status(200).send(shell(req.hostname, req.path, title, desc, image));
+  const host = req.get("x-forwarded-host") || req.hostname;
+  try {
+    const html = await getShell(host);
+    res.status(200).send(withMeta(html, host, req.path, title, desc, image));
+  } catch (e) {
+    res.status(200).send(shell(host, req.path, title, desc, image));
+  }
 });
 
 exports.sitemap = onRequest(async (req, res) => {
