@@ -1,4 +1,4 @@
-package com.cipher.twirlly
+package com.cipher.twirlly 
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -278,6 +278,7 @@ private fun HubContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (List<Long
                         ToolCard("🌐", "Language and safety", "Language, alerts, blocked") { dialog = "settings" }
                         ToolCard("✔️", "Verified badge", "Ask for your badge") { dialog = "verify" }
                         ToolCard("🔳", "My QR code", "Share your profile") { dialog = "qr" }
+                        ToolCard("💎", "Earnings", "Gifts and payouts") { dialog = "earn" }
                         ToolCard("📷", "Scan a QR", "Open a friend's code") { scanQr(ctx) { handleScan(ctx, it) } }
                         if (Features.on("devprogram", flags)) ToolCard("🧪", "Developers", "Build mini apps") { dialog = "dev" }
                     }
@@ -301,6 +302,7 @@ private fun HubContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (List<Long
     if (dialog == "settings") NotificationSettingsDialog { dialog = null }
     if (dialog == "verify") VerificationDialog(vm) { dialog = null }
     if (dialog == "qr") MyQrDialog(profile.name) { dialog = null }
+    if (dialog == "earn") CreatorEarningsDialog { dialog = null }
     if (dialog == "dev") DeveloperScreen { dialog = null }
     open?.let { a -> MiniAppViewer(a, profile.name) { open = null } }
 }
