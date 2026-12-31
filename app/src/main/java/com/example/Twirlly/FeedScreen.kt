@@ -1,4 +1,4 @@
-package com.cipher.twirlly
+package com.cipher.twirlly 
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
@@ -263,6 +263,7 @@ fun VideoPage(v: Video, active: Boolean, vm: AppViewModel, onUser: (Video) -> Un
     var openedId by remember { mutableStateOf<Long?>(null) }
     val remoteAll by vm.remote.collectAsState()
     var showReact by remember { mutableStateOf(false) }
+    var showGift by remember { mutableStateOf(false) }
     val duetMeta by produceState<PostMeta.Meta?>(null, v.cloudId) { value = v.cloudId?.let { PostMeta.get(it) } }
     var duetOrig by remember(v.id) { mutableStateOf<Video?>(null) }
     LaunchedEffect(duetMeta?.duetOf) {
@@ -396,6 +397,7 @@ fun VideoPage(v: Video, active: Boolean, vm: AppViewModel, onUser: (Video) -> Un
             Action(Icons.Default.ChatBubble, fmt(v.comments.size), Color.White) { showComments = true }
             Action(Icons.Default.Bookmark, if (v.saved) "Saved" else "Save", if (v.saved) Color(0xFFFFC107) else Color.White) { vm.toggleSave(v.id) }
             if (v.cloudId != null) Action(Icons.Default.EmojiEmotions, "React", Color.White) { showReact = !showReact }
+            if (v.cloudId != null && !v.local) Action(Icons.Default.CardGiftcard, "Gift", Color(0xFFFFD740)) { showGift = true }
             Action(Icons.Default.Poll, "Join", Color.White) {
                 if (v.cloudId != null) showJoin = true
                 else android.widget.Toast.makeText(ctx, "Votes, ideas and remixes work on videos that are posted online. This video is not online yet.", android.widget.Toast.LENGTH_LONG).show()
@@ -412,6 +414,7 @@ fun VideoPage(v: Video, active: Boolean, vm: AppViewModel, onUser: (Video) -> Un
     }
 
     if (showShare) ShareSheet(v, vm) { showShare = false }
+    if (showGift) GiftSheet(v) { showGift = false }
     if (showJoin) InteractiveSheet(v, vm, onOpenPost = { cid -> showJoin = false; scope.launch { vm.openLinkedPost(cid)?.let { openedId = it } } }, onDismiss = { showJoin = false })
     openedId?.let { oid ->
         val vlist = (vids + remoteAll).filter { it.id == oid }
