@@ -1,4 +1,4 @@
-package com.example.twirlly
+package com.cipher.twirlly
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf

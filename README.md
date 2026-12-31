@@ -163,8 +163,8 @@ Twirlly-/
 ⚙️ Android Build Configuration
 
 Setting| Value
-Application ID| "com.example.twirlly"
-Namespace| "com.example.twirlly"
+Application ID| "com.cipher.twirlly"
+Namespace| "com.cipher.twirlly"
 Compile SDK| 35
 Minimum SDK| 24
 Target SDK| 35

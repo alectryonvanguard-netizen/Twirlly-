@@ -12,5 +12,5 @@
     android:initialLayout="@layout/glance_default_loading_layout"
     android:previewImage="@drawable/xmas_bg"
     android:description="@string/xmas_widget_desc"
-    android:configure="com.example.twirlly.XmasConfigActivity"
+    android:configure="com.cipher.twirlly.XmasConfigActivity"
     android:widgetFeatures="reconfigurable" />

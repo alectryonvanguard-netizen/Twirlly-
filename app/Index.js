@@ -8,7 +8,7 @@ const crypto = require("crypto");
 initializeApp();
 const db = getFirestore();
 
-const PACKAGE = "com.example.twirlly"; // change this to your real package name before release
+const PACKAGE = "com.cipher.twirlly"; // change this to your real package name before release
 const COINS = {
   twirlly_coins_70: 70, twirlly_coins_350: 350, twirlly_coins_700: 700,
   twirlly_coins_1400: 1400, twirlly_coins_3500: 3500, twirlly_coins_7000: 7000,

@@ -1,4 +1,4 @@
-package com.example.twirlly
+package com.cipher.twirlly
 
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore

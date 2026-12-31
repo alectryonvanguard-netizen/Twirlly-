@@ -1,4 +1,4 @@
-package com.example.twirlly
+package com.cipher.twirlly
 
 import android.content.ClipData
 import android.content.ClipboardManager

@@ -1,4 +1,4 @@
-package com.example.twirlly
+package com.cipher.twirlly
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn

@@ -1,4 +1,4 @@
-package com.example.twirlly
+package com.cipher.twirlly
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -476,7 +476,7 @@ Users and distributors of third-party software are responsible for complying wit
 END OF OPEN-SOURCE SOFTWARE ACKNOWLEDGEMENTS
 
 Project: Twirlly
-Application Package: com.example.twirlly
+Application Package: com.cipher.twirlly
 Platform: Android
 Primary Development Language: Kotlin
 Interface Framework: Jetpack Compose

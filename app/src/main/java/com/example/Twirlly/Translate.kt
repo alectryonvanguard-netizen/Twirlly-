@@ -1,4 +1,4 @@
-package com.example.twirlly
+package com.cipher.twirlly
 
 import android.content.Context
 import com.google.mlkit.nl.languageid.LanguageIdentification

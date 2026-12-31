@@ -1,4 +1,4 @@
-package com.example.twirlly.ui.moderation
+package com.cipher.twirlly.ui.moderation
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement

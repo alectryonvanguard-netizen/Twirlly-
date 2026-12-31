@@ -1,4 +1,4 @@
-package com.example.twirlly
+package com.cipher.twirlly
 
 import androidx.compose.foundation.background
 import androidx.compose.ui.layout.ContentScale

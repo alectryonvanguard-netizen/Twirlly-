@@ -9,7 +9,7 @@ const app = initializeApp({
 const auth = getAuth(app), db = getFirestore(app);
 
 // ---- your app: change these when the app is on Google Play ----
-const PKG = "com.example.twirlly";
+const PKG = "com.cipher.twirlly";
 const PLAY_URL = "";                  // https://play.google.com/store/apps/details?id=YOUR.PACKAGE
 const SUPPORT = "samsangacom249@gmail.com";
 

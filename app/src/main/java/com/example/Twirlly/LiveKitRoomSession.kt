@@ -1,4 +1,4 @@
-package com.example.twirlly
+package com.cipher.twirlly
 
 import android.content.Context
 import io.livekit.android.ConnectOptions

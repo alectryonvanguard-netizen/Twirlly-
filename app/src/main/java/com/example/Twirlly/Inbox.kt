@@ -1,4 +1,4 @@
-package com.example.twirlly
+package com.cipher.twirlly
 
 import android.Manifest
 import androidx.compose.material.icons.filled.Groups

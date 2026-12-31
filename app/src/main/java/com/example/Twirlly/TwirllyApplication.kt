@@ -1,4 +1,4 @@
-package com.example.twirlly
+package com.cipher.twirlly
 
 import android.app.Application
 import android.content.pm.ApplicationInfo

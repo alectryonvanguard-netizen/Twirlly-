@@ -10,10 +10,10 @@ if (file("google-services.json").exists()) {
 }
 
 android {
-    namespace = "com.example.twirlly"
+    namespace = "com.cipher.twirlly"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.example.twirlly"
+        applicationId = "com.cipher.twirlly"
         minSdk = 24
         targetSdk = 35
         versionCode = 5
