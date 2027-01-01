@@ -1,10 +1,11 @@
-package com.cipher.twirlly 
+package com.cipher.twirlly
 
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +33,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
 /** Gifts for creators, creator earnings and payout requests. Prices, shares and balances are all decided on the server. */
+private val METHODS = listOf("paypal" to "PayPal", "wise" to "Wise", "bank" to "Bank transfer", "mobile_money" to "Mobile money", "mpesa" to "M-Pesa")
+
 object Money {
     class Gift(val id: String, val emoji: String, val name: String, val coins: Int)
     // the prices here are only for display, the server has its own list
@@ -78,8 +81,8 @@ object Money {
         fns().getHttpsCallable("sendGift").call(mapOf("postId" to postId, "giftId" to giftId)).await(); null
     } catch (e: Exception) { friendly(e, "Could not send the gift. Please try again.") }
 
-    suspend fun requestPayout(phone: String, diamonds: Double): String? = try {
-        fns().getHttpsCallable("requestPayout").call(mapOf("phone" to phone, "diamonds" to diamonds)).await(); null
+    suspend fun requestPayout(method: String, details: Map<String, String>, diamonds: Double): String? = try {
+        fns().getHttpsCallable("requestPayout").call(mapOf("method" to method, "details" to details, "diamonds" to diamonds)).await(); null
     } catch (e: Exception) { friendly(e, "Could not send your request. Please try again.") }
 
     private fun friendly(e: Exception, fallback: String): String =
@@ -149,7 +152,8 @@ fun CreatorEarningsDialog(onClose: () -> Unit) {
     var lifetime by remember { mutableDoubleStateOf(0.0) }
     var received by remember { mutableStateOf<List<Money.Received>>(emptyList()) }
     var payouts by remember { mutableStateOf<List<Money.Payout>>(emptyList()) }
-    var phone by remember { mutableStateOf("") }
+    var method by remember { mutableStateOf("paypal") }
+    val d = remember { mutableStateMapOf<String, String>() }
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     val rate = 0.01        // 1 diamond = $0.01, the server uses the value in config/money
@@ -174,16 +178,36 @@ fun CreatorEarningsDialog(onClose: () -> Unit) {
                     LinearProgressIndicator(progress = { (diamonds / minimum).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
                     Text(if (diamonds >= minimum) "You can ask for a payout" else "Payouts start at 💎 " + minimum.toInt() + " (about $" + "%.0f".format(minimum * rate) + ")", color = Color(0xFFB8C4FF), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                 }
-                Text("Viewers send you gifts on your videos. You earn diamonds from every gift. Payouts go to M-Pesa and the team checks each one, usually within 1 to 3 days.", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(vertical = 10.dp))
+                Text("Viewers send you gifts on your videos. You earn diamonds from every gift. Payouts go to PayPal, Wise, your bank, M-Pesa or mobile money, and the team checks each one, usually within 1 to 5 days.", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(vertical = 10.dp))
 
-                Text("Get paid", fontWeight = FontWeight.Bold)
-                OutlinedTextField(phone, { phone = it.take(14) }, label = { Text("M-Pesa number, for example 0712345678") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
-                Button(enabled = !busy && diamonds >= minimum && phone.length >= 10, onClick = {
+                Text("Get paid, anywhere in the world", fontWeight = FontWeight.Bold)
+                Text("Choose how you want to receive your money.", color = Color.Gray, fontSize = 12.sp)
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    METHODS.forEach { (k, n) -> FilterChip(selected = method == k, onClick = { method = k; msg = "" }, label = { Text(n) }) }
+                }
+                when (method) {
+                    "mpesa" -> OutlinedTextField(d["phone"] ?: "", { d["phone"] = it.take(14) }, label = { Text("M-Pesa number, for example 0712345678") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    "mobile_money" -> {
+                        OutlinedTextField(d["provider"] ?: "", { d["provider"] = it.take(30) }, label = { Text("Provider (MTN, Airtel, Orange...)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(d["country"] ?: "", { d["country"] = it.take(2).uppercase() }, label = { Text("Country (2 letters, for example GH)") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+                        OutlinedTextField(d["phone"] ?: "", { d["phone"] = it.take(16) }, label = { Text("Phone with country code, +233...") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+                    }
+                    "paypal" -> OutlinedTextField(d["email"] ?: "", { d["email"] = it.take(80) }, label = { Text("PayPal email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    "wise" -> OutlinedTextField(d["email"] ?: "", { d["email"] = it.take(80) }, label = { Text("Wise email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    else -> {
+                        OutlinedTextField(d["holder"] ?: "", { d["holder"] = it.take(60) }, label = { Text("Account holder name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(d["bank"] ?: "", { d["bank"] = it.take(60) }, label = { Text("Bank name") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+                        OutlinedTextField(d["country"] ?: "", { d["country"] = it.take(2).uppercase() }, label = { Text("Country (2 letters)") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+                        OutlinedTextField(d["account"] ?: "", { d["account"] = it.take(40) }, label = { Text("Account number or IBAN") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+                        OutlinedTextField(d["swift"] ?: "", { d["swift"] = it.take(11).uppercase() }, label = { Text("SWIFT / BIC (if your bank asks)") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+                    }
+                }
+                Button(enabled = !busy && diamonds >= minimum && d.values.any { it.isNotBlank() }, onClick = {
                     busy = true; msg = ""
                     scope.launch {
-                        val err = Money.requestPayout(phone, diamonds)
+                        val err = Money.requestPayout(method, d.toMap(), diamonds)
                         busy = false
-                        msg = err ?: "Request sent. We will pay your M-Pesa soon."
+                        msg = err ?: "Request sent. We will pay you soon."
                     }
                 }, modifier = Modifier.padding(top = 8.dp)) { Text(if (busy) "Sending..." else "Ask for payout of all diamonds") }
                 if (msg.isNotBlank()) Text(msg, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
