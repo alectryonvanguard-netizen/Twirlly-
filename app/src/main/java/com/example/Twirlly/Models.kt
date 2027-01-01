@@ -705,6 +705,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         persist()
     }
 
+    fun setVerifiedFromCloud(v: Boolean) {
+        if (_profile.value.verified != v) { _profile.update { it.copy(verified = v) }; persist() }
+    }
+
     /** Replaces everything with a backup file made by Settings > Back up. */
     fun importJson(text: String): Boolean = try {
         JSONObject(text)
