@@ -60,12 +60,50 @@ exports.sendGift = onCall(OPTS, async (req) => {
   return { ok: true, coins: left };
 });
 
+const METHODS = ["mpesa", "mobile_money", "paypal", "wise", "bank"];
+const clean = (v, n) => String(v == null ? "" : v).replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, n);
+const COUNTRY = /^[A-Za-z]{2}$/;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+// Checks the payout details for the chosen way of getting paid, and returns only the fields we keep.
+function payoutDetails(method, d) {
+  d = d || {};
+  if (method === "mpesa") {
+    const phone = clean(d.phone, 20).replace(/[\s-]/g, "");
+    if (!/^(\+?254|0)[17]\d{8}$/.test(phone)) throw new HttpsError("invalid-argument", "Use a Kenyan M-Pesa number, for example 0712345678.");
+    return { phone };
+  }
+  if (method === "mobile_money") {
+    const phone = clean(d.phone, 20).replace(/[\s-]/g, "");
+    const country = clean(d.country, 2).toUpperCase();
+    const provider = clean(d.provider, 30);
+    if (!/^\+?[1-9]\d{7,14}$/.test(phone) || !COUNTRY.test(country) || provider.length < 2) throw new HttpsError("invalid-argument", "Write the provider, the country (2 letters) and the phone number with the country code.");
+    return { provider, country, phone };
+  }
+  if (method === "paypal" || method === "wise") {
+    const email = clean(d.email, 80).toLowerCase();
+    if (!EMAIL.test(email)) throw new HttpsError("invalid-argument", "Write the email address of your " + (method === "paypal" ? "PayPal" : "Wise") + " account.");
+    return { email };
+  }
+  if (method === "bank") {
+    const holder = clean(d.holder, 60), bank = clean(d.bank, 60), country = clean(d.country, 2).toUpperCase();
+    const account = clean(d.account, 40).replace(/\s/g, "").toUpperCase();
+    const swift = clean(d.swift, 11).replace(/\s/g, "").toUpperCase();
+    if (holder.length < 2 || bank.length < 2 || !COUNTRY.test(country) || !/^[A-Z0-9]{6,34}$/.test(account) || (swift && !/^[A-Z0-9]{8}([A-Z0-9]{3})?$/.test(swift))) {
+      throw new HttpsError("invalid-argument", "Check the account holder, bank, country (2 letters), account number or IBAN, and SWIFT code.");
+    }
+    return { holder, bank, country, account, swift };
+  }
+  throw new HttpsError("invalid-argument", "Choose how you want to be paid.");
+}
+
 exports.requestPayout = onCall(OPTS, async (req) => {
   const uid = needUser(req);
   const cfg = await moneyConfig();
   const diamonds = round2(Number(req.data.diamonds));
-  const phone = String(req.data.phone || "").replace(/[\s-]/g, "");
-  if (!/^(\+?254|0)[17]\d{8}$/.test(phone)) throw new HttpsError("invalid-argument", "Use a Kenyan M-Pesa number, for example 0712345678.");
+  const method = String(req.data.method || "");
+  if (!METHODS.includes(method)) throw new HttpsError("invalid-argument", "Choose how you want to be paid.");
+  const details = payoutDetails(method, req.data.details);
   if (!(diamonds >= cfg.minPayoutDiamonds)) throw new HttpsError("failed-precondition", "The smallest payout is " + cfg.minPayoutDiamonds + " diamonds.");
   const pending = await db.collection("payouts").where("uid", "==", uid).where("status", "==", "pending").limit(1).get();
   if (!pending.empty) throw new HttpsError("failed-precondition", "You already have a payout waiting.");
@@ -75,7 +113,7 @@ exports.requestPayout = onCall(OPTS, async (req) => {
     const have = s.exists ? (s.data().diamonds || 0) : 0;
     if (have < diamonds) throw new HttpsError("failed-precondition", "You do not have that many diamonds.");
     t.set(wallet, { diamonds: round2(have - diamonds) }, { merge: true });
-    t.set(db.collection("payouts").doc(), { uid, diamonds, usd: round2(diamonds * cfg.diamondUsd), method: "mpesa", phone, status: "pending", at: FieldValue.serverTimestamp() });
+    t.set(db.collection("payouts").doc(), { uid, diamonds, usd: round2(diamonds * cfg.diamondUsd), method, details, status: "pending", at: FieldValue.serverTimestamp() });
   });
   return { ok: true };
 });
