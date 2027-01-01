@@ -1,4 +1,4 @@
-package com.cipher.twirlly 
+package com.cipher.twirlly
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
@@ -86,6 +86,7 @@ fun FeedScreen(vm: AppViewModel, onOpenProfile: () -> Unit, onUser: (Video) -> U
         PushHost()
         CrashHost()
         RemixHost(vm)
+        VerifiedSync(vm)
         FeedPager(vm, list, 0, null, onOpenProfile, onUser, paused, ads = Features.on("ads", flags), onApps = if (Features.on("miniapps", flags)) ({ showHub = true }) else null)
         if (showHub) MiniAppsScreen(vm, onClose = { showHub = false }, onOpen = { ids, st -> showHub = false; viewer = ids to st })
         viewer?.let { (ids, st) ->
