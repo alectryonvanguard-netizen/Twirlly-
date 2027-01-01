@@ -1,10 +1,21 @@
 package com.cipher.twirlly
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -31,6 +42,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -1022,123 +1035,244 @@ private fun TwirllyLogoMark(modifier: Modifier = Modifier) {
 
 @Composable
 private fun TwirllyRobotMascot(modifier: Modifier = Modifier) {
-    Canvas(modifier) {
+    val scope = rememberCoroutineScope()
+    val infinite = rememberInfiniteTransition(label = "twirllyRobot")
+
+    val floatProgress by infinite.animateFloat(
+        initialValue = -1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "floatProgress"
+    )
+    val crownFloat by infinite.animateFloat(
+        initialValue = -1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "crownFloat"
+    )
+    val blink by infinite.animateFloat(
+        initialValue = 1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = keyframes {
+                durationMillis = 3800
+                1f at 0
+                1f at 3300
+                0.12f at 3440
+                1f at 3580
+                1f at 3800
+            },
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "blink"
+    )
+    val glowPulse by infinite.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1300, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "glowPulse"
+    )
+    val armWave by infinite.animateFloat(
+        initialValue = -1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "armWave"
+    )
+    val tapBounce = remember { Animatable(0f) }
+
+    Canvas(
+        modifier = modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null
+        ) {
+            scope.launch {
+                tapBounce.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium))
+                tapBounce.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow))
+            }
+        }
+    ) {
         val w = size.width
         val h = size.height
+        val bodyOffsetY = (floatProgress * h * 0.025f) - (tapBounce.value * h * 0.075f)
+        val bodyTilt = floatProgress * 2.2f
+        val armAngle = (armWave * 7f) - (tapBounce.value * 20f)
 
-        // Floating golden crown
-        val crown = Path().apply {
-            moveTo(w * 0.62f, h * 0.16f)
-            lineTo(w * 0.66f, h * 0.05f)
-            lineTo(w * 0.75f, h * 0.11f)
-            lineTo(w * 0.83f, h * 0.03f)
-            lineTo(w * 0.88f, h * 0.14f)
-            lineTo(w * 0.94f, h * 0.07f)
-            lineTo(w * 0.89f, h * 0.21f)
-            close()
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    AI_CYAN.copy(alpha = 0.28f * glowPulse),
+                    AI_PURPLE.copy(alpha = 0.16f * glowPulse),
+                    Color.Transparent
+                ),
+                center = Offset(w * 0.46f, h * 0.54f),
+                radius = w * 0.48f
+            )
+        )
+
+        val starScale = 0.6f + 0.4f * glowPulse
+        drawCircle(
+            color = AI_CYAN.copy(alpha = glowPulse),
+            radius = w * 0.018f * starScale,
+            center = Offset(w * 0.14f, h * 0.16f)
+        )
+        drawCircle(
+            color = AI_PINK.copy(alpha = 1.15f - glowPulse * 0.5f),
+            radius = w * 0.014f * starScale,
+            center = Offset(w * 0.88f, h * 0.46f)
+        )
+
+        translate(top = bodyOffsetY) {
+            translate(top = crownFloat * h * 0.022f) {
+                rotate(degrees = crownFloat * 4f, pivot = Offset(w * 0.78f, h * 0.12f)) {
+                    val crown = Path().apply {
+                        moveTo(w * 0.62f, h * 0.16f)
+                        lineTo(w * 0.66f, h * 0.05f)
+                        lineTo(w * 0.75f, h * 0.11f)
+                        lineTo(w * 0.83f, h * 0.03f)
+                        lineTo(w * 0.88f, h * 0.14f)
+                        lineTo(w * 0.94f, h * 0.07f)
+                        lineTo(w * 0.89f, h * 0.21f)
+                        close()
+                    }
+                    drawPath(
+                        crown,
+                        brush = Brush.linearGradient(listOf(AI_GOLD, AI_PINK)),
+                        style = Stroke(width = 4f, join = StrokeJoin.Round)
+                    )
+                }
+            }
+
+            rotate(degrees = bodyTilt, pivot = Offset(w * 0.45f, h * 0.55f)) {
+                rotate(degrees = armAngle, pivot = Offset(w * 0.66f, h * 0.75f)) {
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(listOf(Color(0xFFE5ECFF), Color(0xFF9FB4F5))),
+                        topLeft = Offset(w * 0.66f, h * 0.69f),
+                        size = Size(w * 0.22f, h * 0.14f),
+                        cornerRadius = CornerRadius(18f, 18f)
+                    )
+                    drawRoundRect(
+                        color = Color(0xFFE5ECFF),
+                        topLeft = Offset(w * 0.79f, h * 0.59f),
+                        size = Size(w * 0.07f, h * 0.12f),
+                        cornerRadius = CornerRadius(10f, 10f)
+                    )
+                }
+
+                drawRoundRect(
+                    brush = Brush.verticalGradient(listOf(Color(0xFFF5F8FF), Color(0xFFAEC0F5))),
+                    topLeft = Offset(w * 0.25f, h * 0.69f),
+                    size = Size(w * 0.40f, h * 0.27f),
+                    cornerRadius = CornerRadius(26f, 26f)
+                )
+
+                val tPath = Path().apply {
+                    moveTo(w * 0.38f, h * 0.77f)
+                    lineTo(w * 0.52f, h * 0.77f)
+                    moveTo(w * 0.45f, h * 0.77f)
+                    lineTo(w * 0.45f, h * 0.90f)
+                }
+                drawPath(
+                    tPath,
+                    color = AI_CYAN.copy(alpha = 0.35f * glowPulse),
+                    style = Stroke(width = 13f, cap = StrokeCap.Round)
+                )
+                drawPath(tPath, color = AI_CYAN, style = Stroke(width = 7f, cap = StrokeCap.Round))
+
+                drawArc(
+                    brush = Brush.horizontalGradient(listOf(AI_CYAN, AI_PURPLE, AI_PINK)),
+                    startAngle = 190f,
+                    sweepAngle = 160f,
+                    useCenter = false,
+                    topLeft = Offset(w * 0.13f, h * 0.14f),
+                    size = Size(w * 0.64f, h * 0.56f),
+                    style = Stroke(width = 10f, cap = StrokeCap.Round)
+                )
+
+                drawRoundRect(
+                    brush = Brush.verticalGradient(listOf(AI_PURPLE, AI_PINK)),
+                    topLeft = Offset(w * 0.08f, h * 0.33f),
+                    size = Size(w * 0.12f, h * 0.24f),
+                    cornerRadius = CornerRadius(18f, 18f)
+                )
+                drawRoundRect(
+                    color = AI_PINK.copy(alpha = glowPulse),
+                    topLeft = Offset(w * 0.08f, h * 0.33f),
+                    size = Size(w * 0.12f, h * 0.24f),
+                    cornerRadius = CornerRadius(18f, 18f),
+                    style = Stroke(width = 3f)
+                )
+
+                drawRoundRect(
+                    brush = Brush.verticalGradient(listOf(AI_CYAN, AI_PURPLE)),
+                    topLeft = Offset(w * 0.70f, h * 0.33f),
+                    size = Size(w * 0.12f, h * 0.24f),
+                    cornerRadius = CornerRadius(18f, 18f)
+                )
+                drawRoundRect(
+                    color = AI_CYAN.copy(alpha = glowPulse),
+                    topLeft = Offset(w * 0.70f, h * 0.33f),
+                    size = Size(w * 0.12f, h * 0.24f),
+                    cornerRadius = CornerRadius(18f, 18f),
+                    style = Stroke(width = 3f)
+                )
+
+                drawRoundRect(
+                    brush = Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFC8D6FF))),
+                    topLeft = Offset(w * 0.17f, h * 0.21f),
+                    size = Size(w * 0.56f, h * 0.46f),
+                    cornerRadius = CornerRadius(48f, 48f)
+                )
+
+                drawRoundRect(
+                    color = Color(0xFF0A0D29),
+                    topLeft = Offset(w * 0.23f, h * 0.29f),
+                    size = Size(w * 0.44f, h * 0.31f),
+                    cornerRadius = CornerRadius(30f, 30f)
+                )
+
+                val eyeHeight = h * 0.09f * blink
+                val eyeTop = h * 0.36f + (h * 0.045f * (1f - blink))
+                drawArc(
+                    color = AI_CYAN,
+                    startAngle = 195f,
+                    sweepAngle = 150f,
+                    useCenter = false,
+                    topLeft = Offset(w * 0.29f, eyeTop),
+                    size = Size(w * 0.11f, eyeHeight),
+                    style = Stroke(width = 6f, cap = StrokeCap.Round)
+                )
+                drawArc(
+                    color = AI_CYAN,
+                    startAngle = 195f,
+                    sweepAngle = 150f,
+                    useCenter = false,
+                    topLeft = Offset(w * 0.50f, eyeTop),
+                    size = Size(w * 0.11f, eyeHeight),
+                    style = Stroke(width = 6f, cap = StrokeCap.Round)
+                )
+                drawArc(
+                    color = AI_CYAN,
+                    startAngle = 20f,
+                    sweepAngle = 140f,
+                    useCenter = false,
+                    topLeft = Offset(w * 0.38f, h * 0.46f),
+                    size = Size(w * 0.14f, h * 0.08f),
+                    style = Stroke(width = 5f, cap = StrokeCap.Round)
+                )
+            }
         }
-        drawPath(crown, brush = Brush.linearGradient(listOf(AI_GOLD, AI_PINK)), style = Stroke(width = 4f, join = StrokeJoin.Round))
-
-        // Headphone arc
-        drawArc(
-            brush = Brush.horizontalGradient(listOf(AI_CYAN, AI_PURPLE, AI_PINK)),
-            startAngle = 190f,
-            sweepAngle = 160f,
-            useCenter = false,
-            topLeft = Offset(w * 0.13f, h * 0.14f),
-            size = Size(w * 0.64f, h * 0.56f),
-            style = Stroke(width = 10f, cap = StrokeCap.Round)
-        )
-
-        // Left & right headphone cups
-        drawRoundRect(
-            brush = Brush.verticalGradient(listOf(AI_PURPLE, AI_PINK)),
-            topLeft = Offset(w * 0.08f, h * 0.33f),
-            size = Size(w * 0.12f, h * 0.24f),
-            cornerRadius = CornerRadius(18f, 18f)
-        )
-        drawRoundRect(
-            brush = Brush.verticalGradient(listOf(AI_CYAN, AI_PURPLE)),
-            topLeft = Offset(w * 0.70f, h * 0.33f),
-            size = Size(w * 0.12f, h * 0.24f),
-            cornerRadius = CornerRadius(18f, 18f)
-        )
-
-        // Helmet
-        drawRoundRect(
-            brush = Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFC8D6FF))),
-            topLeft = Offset(w * 0.17f, h * 0.21f),
-            size = Size(w * 0.56f, h * 0.46f),
-            cornerRadius = CornerRadius(48f, 48f)
-        )
-
-        // Visor
-        drawRoundRect(
-            color = Color(0xFF0A0D29),
-            topLeft = Offset(w * 0.23f, h * 0.29f),
-            size = Size(w * 0.44f, h * 0.31f),
-            cornerRadius = CornerRadius(30f, 30f)
-        )
-
-        // Happy glowing eyes & smile
-        drawArc(
-            color = AI_CYAN,
-            startAngle = 195f,
-            sweepAngle = 150f,
-            useCenter = false,
-            topLeft = Offset(w * 0.29f, h * 0.36f),
-            size = Size(w * 0.11f, h * 0.09f),
-            style = Stroke(width = 6f, cap = StrokeCap.Round)
-        )
-        drawArc(
-            color = AI_CYAN,
-            startAngle = 195f,
-            sweepAngle = 150f,
-            useCenter = false,
-            topLeft = Offset(w * 0.50f, h * 0.36f),
-            size = Size(w * 0.11f, h * 0.09f),
-            style = Stroke(width = 6f, cap = StrokeCap.Round)
-        )
-        drawArc(
-            color = AI_CYAN,
-            startAngle = 20f,
-            sweepAngle = 140f,
-            useCenter = false,
-            topLeft = Offset(w * 0.38f, h * 0.46f),
-            size = Size(w * 0.14f, h * 0.08f),
-            style = Stroke(width = 5f, cap = StrokeCap.Round)
-        )
-
-        // Torso
-        drawRoundRect(
-            brush = Brush.verticalGradient(listOf(Color(0xFFF5F8FF), Color(0xFFAEC0F5))),
-            topLeft = Offset(w * 0.25f, h * 0.69f),
-            size = Size(w * 0.40f, h * 0.27f),
-            cornerRadius = CornerRadius(26f, 26f)
-        )
-
-        // "T" chest badge
-        val tPath = Path().apply {
-            moveTo(w * 0.38f, h * 0.77f)
-            lineTo(w * 0.52f, h * 0.77f)
-            moveTo(w * 0.45f, h * 0.77f)
-            lineTo(w * 0.45f, h * 0.90f)
-        }
-        drawPath(tPath, color = AI_CYAN, style = Stroke(width = 7f, cap = StrokeCap.Round))
-
-        // Thumbs up arm
-        drawRoundRect(
-            brush = Brush.verticalGradient(listOf(Color(0xFFE5ECFF), Color(0xFF9FB4F5))),
-            topLeft = Offset(w * 0.66f, h * 0.69f),
-            size = Size(w * 0.22f, h * 0.14f),
-            cornerRadius = CornerRadius(18f, 18f)
-        )
-        drawRoundRect(
-            color = Color(0xFFE5ECFF),
-            topLeft = Offset(w * 0.79f, h * 0.59f),
-            size = Size(w * 0.07f, h * 0.12f),
-            cornerRadius = CornerRadius(10f, 10f)
-        )
     }
 }
 
