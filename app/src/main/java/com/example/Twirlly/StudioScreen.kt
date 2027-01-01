@@ -462,6 +462,9 @@ private fun PostDetails(thumb: String?, clipCount: Int, suggested: List<String>,
                     )
                 }
                 Text("${desc.length} / 500", fontSize = 11.sp, color = Color.Gray, modifier = Modifier.align(Alignment.End))
+                var aiOpen by remember { mutableStateOf(false) }
+                TextButton(onClick = { aiOpen = true }) { Text("✨ Write it with AI") }
+                if (aiOpen) AiCaptionDialog(onPick = { desc = it.take(500); aiOpen = false }, onDismiss = { aiOpen = false })
                 Spacer(Modifier.height(12.dp))
                 Text("Hashtags", fontWeight = FontWeight.Bold)
                 Row(verticalAlignment = Alignment.CenterVertically) {
