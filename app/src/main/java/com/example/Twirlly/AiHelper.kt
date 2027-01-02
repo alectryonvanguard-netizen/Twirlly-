@@ -1,92 +1,238 @@
 package com.cipher.twirlly
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.util.Base64
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
+import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import java.io.ByteArrayOutputStream
+import kotlin.math.max
 
-/** Twirlly AI. The key and the daily limits stay on the server. */
+/** Twirlly AI. The keys, the models, the prices and the daily limits all stay on the server. */
 object Ai {
-    /** Returns the answer and no error, or no answer and a message to show. */
-    suspend fun ask(mode: String, prompt: String): Pair<String?, String?> = try {
-        val r = FirebaseFunctions.getInstance("us-central1").getHttpsCallable("aiAssist").call(mapOf("mode" to mode, "prompt" to prompt)).await()
-        Pair((r.data as? Map<*, *>)?.get("text") as? String, null)
-    } catch (e: Exception) {
+    class Model(val id: String, val label: String, val provider: String, val kind: String, val coins: Int)
+
+    private fun fns() = FirebaseFunctions.getInstance("us-central1")
+    private fun msg(e: Exception, fallback: String): String {
         val fe = e as? FirebaseFunctionsException
-        val m = if (fe != null && fe.code != FirebaseFunctionsException.Code.INTERNAL) fe.message else null
-        Pair(null, m ?: "Twirlly AI is not available right now.")
+        return (if (fe != null && fe.code != FirebaseFunctionsException.Code.INTERNAL) fe.message else null) ?: fallback
     }
 
-    fun lines(text: String): List<String> = text.lines().map { it.trim().trimStart('-', '*', '•', ' ').replace(Regex("^\\d+[.)]\\s*"), "").trim('"') }.filter { it.length > 3 }.take(6)
+    private var cache: List<Model>? = null
+    /** The models the team connected, for example Gemini, GPT, Claude, NVIDIA. */
+    suspend fun models(force: Boolean = false): List<Model> {
+        cache?.let { if (!force) return it }
+        return try {
+            val d = FirebaseFirestore.getInstance().collection("config").document("ai").get().await()
+            if (!d.exists() || d.getBoolean("enabled") == false) return emptyList()
+            val list = (d.get("models") as? List<*>)?.mapNotNull { m ->
+                val x = m as? Map<*, *> ?: return@mapNotNull null
+                val id = x["id"] as? String ?: return@mapNotNull null
+                Model(id, (x["label"] as? String) ?: id, (x["provider"] as? String) ?: "", (x["kind"] as? String) ?: "chat", (x["coins"] as? Number)?.toInt() ?: 0)
+            } ?: emptyList()
+            val res = if (list.isNotEmpty()) list else buildList {
+                add(Model("default", "Twirlly AI", "", "vision", 0))
+                if (d.getBoolean("videoOn") == true) add(Model("default-video", "Video", "", "video", (d.getLong("videoCoins") ?: 250L).toInt()))
+            }
+            cache = res
+            res
+        } catch (e: Exception) { emptyList() }
+    }
+
+    /** Returns the answer and no error, or no answer and a message to show. */
+    suspend fun ask(mode: String, prompt: String, modelId: String? = null, images: List<String> = emptyList()): Pair<String?, String?> = try {
+        val args = hashMapOf<String, Any>("mode" to mode, "prompt" to prompt, "images" to images)
+        if (modelId != null) args["modelId"] = modelId
+        val r = fns().getHttpsCallable("aiAssist").call(args).await()
+        Pair((r.data as? Map<*, *>)?.get("text") as? String, null)
+    } catch (e: Exception) { Pair(null, msg(e, "Twirlly AI is not available right now.")) }
+
+    fun lines(text: String): List<String> = text.lines().map { it.trim().trimStart('-', '*', '•', ' ').replace(Regex("^\\d+[.)]\\s*"), "").trim() }.map { it.trim('"') }.filter { it.length > 3 }.take(6)
+
+    /** A picture from words, or a changed photo. Returns the picture address, or a message. */
+    suspend fun makeImage(prompt: String, modelId: String?, photo: String?): Pair<String?, String?> = try {
+        val args = hashMapOf<String, Any>("prompt" to prompt)
+        if (modelId != null) args["modelId"] = modelId
+        if (photo != null) args["image"] = photo
+        val r = fns().getHttpsCallable("aiImage").call(args).await()
+        Pair((r.data as? Map<*, *>)?.get("url") as? String, null)
+    } catch (e: Exception) { Pair(null, msg(e, "Picture making is not available right now.")) }
+
+    /** Starts a video job (from words, or from a photo). Returns the job id, or a message. */
+    suspend fun startVideo(prompt: String, aspect: String, modelId: String?, photo: String?): Pair<String?, String?> = try {
+        val args = hashMapOf<String, Any>("prompt" to prompt, "aspect" to aspect)
+        if (modelId != null) args["modelId"] = modelId
+        if (photo != null) args["image"] = photo
+        val r = fns().getHttpsCallable("aiVideoStart").call(args).await()
+        Pair((r.data as? Map<*, *>)?.get("jobId") as? String, null)
+    } catch (e: Exception) { Pair(null, msg(e, "Video creation is not available right now.")) }
+
+    class VideoState(val status: String, val url: String?, val error: String?)
+    suspend fun videoStatus(jobId: String): VideoState = try {
+        val d = fns().getHttpsCallable("aiVideoStatus").call(mapOf("jobId" to jobId)).await().data as? Map<*, *>
+        VideoState(d?.get("status") as? String ?: "running", d?.get("url") as? String, d?.get("error") as? String)
+    } catch (e: Exception) { VideoState("running", null, null) }
+
+    class Job(val id: String, val prompt: String, val status: String, val url: String?, val aspect: String)
+    suspend fun recent(): List<Job> {
+        val me = Cloud.uid() ?: return emptyList()
+        return try {
+            FirebaseFirestore.getInstance().collection("aiJobs").whereEqualTo("uid", me).limit(12).get().await().documents
+                .sortedByDescending { it.getTimestamp("at")?.seconds ?: 0L }
+                .map { Job(it.id, it.getString("prompt") ?: "", it.getString("status") ?: "", it.getString("url"), it.getString("aspect") ?: "9:16") }
+        } catch (e: Exception) { emptyList() }
+    }
 }
 
-private val AI_CYAN = Color(0xFF00E5FF)
-private val AI_PURPLE = Color(0xFF7B2FF7)
-private val AI_PINK = Color(0xFFFF2D87)
-private val AI_GOLD = Color(0xFFFFC83D)
-private val AI_BG_TOP = Color(0xFF060714)
-private val AI_BG_MID = Color(0xFF100B2C)
-private val AI_BG_BOT = Color(0xFF070615)
+/** Remembers which videos and pictures were made by AI, so the post gets the "AI-generated" label by itself, and the model you chose. */
+object AiIntent {
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("twirlly_ai", Context.MODE_PRIVATE)
+    private fun list(ctx: Context, key: String): List<String> = try { prefs(ctx).getString(key, null)?.let { s -> JSONArray(s).let { a -> (0 until a.length()).map { a.getString(it) } } } ?: emptyList() } catch (_: Exception) { emptyList() }
+    fun urls(ctx: Context) = list(ctx, "urls")
+    fun labeled(ctx: Context) = list(ctx, "done").toSet()
+    fun add(ctx: Context, url: String) { prefs(ctx).edit().putString("urls", JSONArray((listOf(url) + urls(ctx)).distinct().take(60)).toString()).apply() }
+    fun markLabeled(ctx: Context, cid: String) { prefs(ctx).edit().putString("done", JSONArray((listOf(cid) + list(ctx, "done")).distinct().take(200)).toString()).apply() }
+    fun model(ctx: Context, group: String): String? = prefs(ctx).getString("model_$group", null)
+    fun setModel(ctx: Context, group: String, id: String) { prefs(ctx).edit().putString("model_$group", id).apply() }
+}
 
-private val AI_BRAND = Brush.horizontalGradient(listOf(AI_CYAN, AI_PURPLE, AI_PINK))
-private val AI_BG_BRUSH = Brush.verticalGradient(listOf(AI_BG_TOP, AI_BG_MID, AI_BG_BOT))
+/** Labels posts that contain an AI video or picture as AI-generated. Put AiVideoHost(vm) once on the home screen. */
+@Composable
+fun AiVideoHost(vm: AppViewModel) {
+    val ctx = LocalContext.current
+    val videos by vm.videos.collectAsState()
+    LaunchedEffect(videos) {
+        val urls = AiIntent.urls(ctx)
+        if (urls.isEmpty()) return@LaunchedEffect
+        val done = AiIntent.labeled(ctx)
+        videos.filter { it.local && it.cloudId != null && it.cloudId !in done && it.project != null && urls.any { u -> it.project.contains(u) } }.forEach {
+            AiLabel.set(it.cloudId!!, true)
+            AiIntent.markLabeled(ctx, it.cloudId!!)
+        }
+    }
+}
+
+// ---------- photos and videos you attach ----------
+private class Attach(val isVideo: Boolean, val frames: List<String>, val thumb: Bitmap?)
+
+private fun decodeScaled(ctx: Context, uri: Uri, maxSide: Int): Bitmap? {
+    val o1 = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, o1) }
+    var s = 1
+    while (max(o1.outWidth, o1.outHeight) / s > maxSide * 2) s *= 2
+    val o2 = BitmapFactory.Options().apply { inSampleSize = s }
+    val bmp = ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, o2) } ?: return null
+    val sc = maxSide.toFloat() / max(bmp.width, bmp.height)
+    return if (sc < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * sc).toInt().coerceAtLeast(1), (bmp.height * sc).toInt().coerceAtLeast(1), true) else bmp
+}
+private fun b64(b: Bitmap): String { val o = ByteArrayOutputStream(); b.compress(Bitmap.CompressFormat.JPEG, 80, o); return Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP) }
+
+/** A photo becomes one picture, a video becomes 4 pictures taken along it, so any vision model can "watch" it. */
+private suspend fun loadAttachment(ctx: Context, uri: Uri): Attach? = withContext(Dispatchers.IO) {
+    try {
+        val video = (ctx.contentResolver.getType(uri) ?: "").startsWith("video")
+        if (!video) {
+            val b = decodeScaled(ctx, uri, 1024) ?: return@withContext null
+            Attach(false, listOf(b64(b)), Bitmap.createScaledBitmap(b, 160, (160f * b.height / b.width).toInt().coerceAtLeast(1), true))
+        } else {
+            val r = MediaMetadataRetriever()
+            r.setDataSource(ctx, uri)
+            val dur = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val frames = ArrayList<Bitmap>()
+            listOf(0.1, 0.35, 0.6, 0.85).forEach { f ->
+                r.getFrameAtTime((dur * f * 1000).toLong(), MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { raw ->
+                    val sc = 768f / max(raw.width, raw.height)
+                    frames.add(if (sc < 1f) Bitmap.createScaledBitmap(raw, (raw.width * sc).toInt(), (raw.height * sc).toInt(), true) else raw)
+                }
+            }
+            r.release()
+            if (frames.isEmpty()) return@withContext null
+            val t = frames[0]
+            Attach(true, frames.map { b64(it) }, Bitmap.createScaledBitmap(t, 160, (160f * t.height / t.width).toInt().coerceAtLeast(1), true))
+        }
+    } catch (e: Exception) { null }
+}
+
+private val AI_BRAND = Brush.horizontalGradient(listOf(Color(0xFF00E5FF), Color(0xFF7B2FF7), Color(0xFFFF2D87)))
+private val PANEL = Color(0x1AFFFFFF)
+
+@Composable
+private fun StudioTab(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(Modifier.clip(RoundedCornerShape(12.dp)).then(if (selected) Modifier.background(AI_BRAND) else Modifier.background(PANEL)).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 9.dp)) {
+        Text(label, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun Caption(text: String) = Text(text, color = Color(0xFF8E9BD6), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
+
+/** The models you can choose from. It shows which one is in use and who runs it. */
+@Composable
+private fun ModelPicker(models: List<Ai.Model>, kinds: List<String>, group: String, selected: String?, onSelect: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val list = models.filter { it.kind in kinds }
+    Caption("MODEL")
+    if (list.isEmpty()) { Text("No model is connected yet. The Twirlly team is setting it up.", color = Color(0xFFFFB74D), fontSize = 12.sp); return }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        list.forEach { m ->
+            StudioTab((if (m.kind == "vision") "👁 " else "") + m.label + (if (m.coins > 0) "  🪙" + m.coins else ""), selected == m.id) { AiIntent.setModel(ctx, group, m.id); onSelect(m.id) }
+        }
+    }
+    list.firstOrNull { it.id == selected }?.let { Text("Using: " + it.label + (if (it.provider.isNotBlank()) "  ·  " + it.provider else "") + (if (it.kind == "vision") "  ·  can look at photos and videos" else ""), color = Color(0xFF6F7BB5), fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp)) }
+}
+
+@Composable
+private fun AttachRow(attach: Attach?, label: String, onPick: () -> Unit, onClear: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+        if (attach?.thumb != null) {
+            Image(attach.thumb.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.size(54.dp).clip(RoundedCornerShape(10.dp)))
+            Text(if (attach.isVideo) "Video added (4 moments)" else "Photo added", color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp))
+            TextButton(onClick = onClear) { Text("Remove", color = Color(0xFFFF6B6B)) }
+        } else TextButton(onClick = onPick) { Text(label) }
+    }
+}
 
 /** Three caption ideas for a post. Pick one and it fills the description. */
 @Composable
@@ -96,1447 +242,269 @@ fun AiCaptionDialog(onPick: (String) -> Unit, onDismiss: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var options by remember { mutableStateOf<List<String>>(emptyList()) }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(Brush.verticalGradient(listOf(Color(0xFF110D2B), Color(0xFF09081A))))
-                .border(1.dp, AI_BRAND, RoundedCornerShape(24.dp))
-                .padding(20.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SparkleIcon(AI_CYAN, Modifier.size(22.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Write it with AI", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("✨ Write it with AI") },
+        text = {
+            Column {
+                OutlinedTextField(idea, { idea = it.take(200) }, label = { Text("What is your video about?") }, minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth())
+                Button(enabled = idea.trim().length >= 3 && !busy, onClick = {
+                    busy = true; error = ""
+                    scope.launch { val (t, e) = Ai.ask("caption", idea); busy = false; if (t != null) options = Ai.lines(t) else error = e ?: "" }
+                }, modifier = Modifier.padding(top = 8.dp)) { Text(if (busy) "Thinking..." else "Write captions") }
+                if (error.isNotBlank()) Text(error, color = Color(0xFFFF6B6B), fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                options.forEach { o -> Text(o, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x22888888)).clickable { onPick(o) }.padding(12.dp)) }
+                if (options.isNotEmpty()) Text("Tap one to use it.", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
             }
-            Spacer(Modifier.height(14.dp))
-            OutlinedTextField(
-                value = idea,
-                onValueChange = { idea = it.take(200) },
-                label = { Text("What is your video about?", color = Color(0xFF9BA6D8)) },
-                minLines = 2,
-                maxLines = 4,
-                shape = RoundedCornerShape(16.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedBorderColor = AI_CYAN,
-                    unfocusedBorderColor = Color(0x448E9BD6),
-                    cursorColor = AI_CYAN
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(12.dp))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(
-                        if (idea.trim().length >= 3 && !busy) AI_BRAND
-                        else Brush.horizontalGradient(listOf(Color(0x337B2FF7), Color(0x33FF2D87)))
-                    )
-                    .clickable(enabled = idea.trim().length >= 3 && !busy) {
-                        busy = true; error = ""
-                        scope.launch {
-                            val (t, e) = Ai.ask("caption", idea)
-                            busy = false
-                            if (t != null) options = Ai.lines(t) else error = e ?: ""
-                        }
-                    }
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(if (busy) "Thinking..." else "Write captions", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            }
-            if (error.isNotBlank()) {
-                Text(error, color = Color(0xFFFF6B6B), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
-            }
-            options.forEach { o ->
-                Text(
-                    o,
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0x22FFFFFF))
-                        .border(1.dp, Color(0x3300E5FF), RoundedCornerShape(14.dp))
-                        .clickable { onPick(o) }
-                        .padding(12.dp)
-                )
-            }
-            if (options.isNotEmpty()) {
-                Text("Tap one to use it.", color = Color(0xFF9BA6D8), fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onDismiss) { Text("Close", color = AI_CYAN) }
-            }
-        }
-    }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
 }
 
 private class AiMsg(val mine: Boolean, val text: String)
 
-private enum class TwirllyScreen { HOME, CHAT }
-
-/** Full Twirlly AI Assistant dashboard + live chat without changing any server connection. */
+/** Twirlly AI Studio: videos, pictures, chat, captions and ideas. You choose the model. Add photos and videos. */
 @Composable
-fun AiAssistantDialog(onClose: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val msgs = remember {
-        mutableStateListOf(
-            AiMsg(false, "Hi! I can give you video ideas, write captions and hooks, and help you plan your content. What are you making?")
-        )
-    }
-    var text by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var activeScreen by remember { mutableStateOf(TwirllyScreen.HOME) }
-    var selectedNav by remember { mutableStateOf("Home") }
-    var statusBanner by remember { mutableStateOf<String?>(null) }
-    val listState = rememberLazyListState()
-
-    LaunchedEffect(msgs.size, activeScreen) {
-        if (activeScreen == TwirllyScreen.CHAT && msgs.isNotEmpty()) {
-            listState.animateScrollToItem(msgs.size - 1)
+fun AiAssistantDialog(vm: AppViewModel, onClose: () -> Unit) {
+    var tab by remember { mutableIntStateOf(0) }
+    var models by remember { mutableStateOf<List<Ai.Model>>(emptyList()) }
+    var loaded by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { models = Ai.models(force = true); loaded = true }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF05070F), Color(0xFF120A2A)))).statusBarsPadding().navigationBarsPadding().imePadding()) {
+            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(AI_BRAND), contentAlignment = Alignment.Center) { Text("✨", fontSize = 20.sp) }
+                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                    Text("Twirlly AI Studio", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(if (models.isEmpty()) (if (loaded) "Not connected yet" else "Loading...") else models.size.toString() + " models ready. You choose.", color = Color(0xFF8E9BD6), fontSize = 11.sp)
+                }
+                TextButton(onClick = onClose) { Text("Close", color = Color.White) }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("🎬 Video", "🖼️ Image", "💬 Chat", "✍️ Captions", "💡 Ideas").forEachIndexed { i, n -> StudioTab(n, tab == i) { tab = i } }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (tab) {
+                    0 -> VideoTab(vm, models)
+                    1 -> ImageTab(vm, models)
+                    2 -> ChatTab(models, "chat", "Hi! I can help you plan videos, write hooks and use the editor. You can add a photo or a video and ask me about it.", "Ask me anything about your videos")
+                    3 -> ChatTab(models, "caption", "Tell me what your video is about, or add a photo or video, and I will write 3 captions with hashtags.", "For example: my dog learning to skateboard")
+                    else -> ChatTab(models, "ideas", "Tell me a topic, or add a photo or video, and I will give you 5 video ideas with hooks.", "For example: cooking for students")
+                }
+            }
+            Text("AI can make mistakes. Videos and pictures made with AI get an \"AI-generated\" label when you post them.", color = Color(0xFF6F7BB5), fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 6.dp))
         }
     }
+}
 
-    fun send(mode: String, prompt: String) {
-        if (busy || prompt.isBlank()) return
-        activeScreen = TwirllyScreen.CHAT
-        statusBanner = null
-        msgs.add(AiMsg(true, prompt))
-        busy = true
+private val STYLES = listOf(
+    "Cinematic" to "cinematic, shallow depth of field, film lighting", "Realistic" to "photorealistic, natural light", "Anime" to "anime style, vibrant colours",
+    "3D" to "3D animated, soft studio lighting", "Vintage" to "vintage film look, grain", "Neon" to "neon cyberpunk night city"
+)
+
+private fun openInEditor(ctx: Context, vm: AppViewModel, url: String, isVideo: Boolean, aspect: String) {
+    val portrait = aspect == "9:16"
+    val clip = Clip(id = System.nanoTime(), path = url, isVideo = isVideo, srcMs = if (isVideo) 8000L else 0L, inMs = 0L, outMs = if (isVideo) 8000L else 3000L, w = if (portrait) 720 else 1280, h = if (portrait) 1280 else 720)
+    val p = if (isVideo) Project().copy(clips = listOf(clip), aspect = if (portrait) 9f / 16f else 16f / 9f) else Project().copy(clips = listOf(clip))
+    val json = p.toJson()
+    vm.saveDraft(json, "AI " + (if (isVideo) "video" else "picture"))
+    AiIntent.add(ctx, url)
+    RemixBridge.draft.value = json
+    Toast.makeText(ctx, "Saved in Profile > Drafts. Opening the editor...", Toast.LENGTH_SHORT).show()
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VideoTab(vm: AppViewModel, models: List<Ai.Model>) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var prompt by remember { mutableStateOf("") }
+    var aspect by remember { mutableStateOf("9:16") }
+    var style by remember { mutableStateOf<String?>(null) }
+    var photo by remember { mutableStateOf<Attach?>(null) }
+    var modelId by remember { mutableStateOf(AiIntent.model(ctx, "video")) }
+    var phase by remember { mutableStateOf("idle") }
+    var elapsed by remember { mutableIntStateOf(0) }
+    var error by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf<String?>(null) }
+    var busyPrompt by remember { mutableStateOf(false) }
+    var coins by remember { mutableLongStateOf(0L) }
+    var recent by remember { mutableStateOf<List<Ai.Job>>(emptyList()) }
+    val picked = models.firstOrNull { it.id == modelId && it.kind == "video" } ?: models.firstOrNull { it.kind == "video" }
+    val cost = picked?.coins?.takeIf { it > 0 } ?: 250
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u -> if (u != null) scope.launch { photo = loadAttachment(ctx, u)?.takeIf { !it.isVideo } ?: run { Toast.makeText(ctx, "Choose a photo", Toast.LENGTH_SHORT).show(); null } } }
+    DisposableEffect(Unit) { val r = Money.listenCoins { coins = it }; onDispose { r?.remove() } }
+    LaunchedEffect(Unit) {
+        recent = Ai.recent()
+        var changed = false
+        recent.filter { it.status == "running" }.forEach { if (Ai.videoStatus(it.id).status != "running") changed = true }
+        if (changed) recent = Ai.recent()
+    }
+    fun generate() {
+        val full = prompt.trim() + (style?.let { s -> STYLES.firstOrNull { it.first == s }?.second?.let { ", $it" } } ?: "")
+        phase = "running"; elapsed = 0; error = ""; url = null
         scope.launch {
-            val (t, e) = Ai.ask(mode, prompt)
+            val (jid, err) = Ai.startVideo(full, aspect, picked?.id, photo?.frames?.firstOrNull())
+            if (jid == null) { phase = "error"; error = err ?: "Could not start."; return@launch }
+            val t0 = System.currentTimeMillis()
+            while (true) {
+                delay(6000)
+                elapsed = ((System.currentTimeMillis() - t0) / 1000).toInt()
+                val st = Ai.videoStatus(jid)
+                if (st.status == "done" && st.url != null) { url = st.url; phase = "done"; recent = Ai.recent(); break }
+                if (st.status == "failed") { phase = "error"; error = st.error ?: "The video could not be made."; break }
+                if (elapsed > 600) { phase = "error"; error = "This is taking a long time. Close this screen and check again in a few minutes. Your video will appear in Recent videos."; break }
+            }
+        }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp)) {
+        Box(Modifier.fillMaxWidth().height(if (aspect == "9:16") 340.dp else 200.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xFF0B0E1C)).border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
+            val u = url
+            when {
+                phase == "done" && u != null -> PlayerLayer(Video(id = 99L, url = u, user = "twirlly_ai", caption = prompt, music = "AI sound", likes = 0), true, false) { }
+                phase == "running" -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(color = Color(0xFF00E5FF))
+                    Text("Creating your video...", color = Color.White, modifier = Modifier.padding(top = 12.dp), fontWeight = FontWeight.Bold)
+                    Text(when { elapsed < 20 -> "Starting the camera"; elapsed < 70 -> "Rendering the scene"; else -> "Adding sound and polish" } + "  ·  " + elapsed + " s", color = Color(0xFF8E9BD6), fontSize = 12.sp)
+                    Text("Usually 1 to 3 minutes", color = Color(0xFF6F7BB5), fontSize = 11.sp)
+                }
+                else -> Column(horizontalAlignment = Alignment.CenterHorizontally) { Text("🎬", fontSize = 44.sp); Text("Your video shows here", color = Color(0xFF8E9BD6), fontSize = 13.sp) }
+            }
+        }
+        if (phase == "done" && url != null) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { openInEditor(ctx, vm, url!!, true, aspect) }) { Text("✂️ Edit and post") }
+            OutlinedButton(onClick = { phase = "idle" }) { Text("Make another") }
+        }
+        if (phase == "error") Text(error, color = Color(0xFFFF6B6B), fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+
+        ModelPicker(models, listOf("video"), "video", picked?.id) { modelId = it }
+        Caption("PROMPT")
+        OutlinedTextField(
+            prompt, { prompt = it.take(500) }, placeholder = { Text("Describe the video: who, what happens, where, the mood, the camera", color = Color(0xFF6F7BB5)) },
+            minLines = 3, maxLines = 6, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Color.White, focusedContainerColor = PANEL, unfocusedContainerColor = PANEL)
+        )
+        TextButton(enabled = prompt.trim().length >= 4 && !busyPrompt, onClick = {
+            busyPrompt = true
+            scope.launch { val (t, e) = Ai.ask("vprompt", prompt, null, photo?.frames ?: emptyList()); busyPrompt = false; if (t != null) prompt = t.take(500) else Toast.makeText(ctx, e ?: "Try again", Toast.LENGTH_SHORT).show() }
+        }) { Text(if (busyPrompt) "Improving..." else "✨ Make my prompt better") }
+        Caption("START FROM A PHOTO (OPTIONAL)")
+        AttachRow(photo, "📷 Add a photo to bring to life", { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, { photo = null })
+        Caption("STYLE")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { STYLES.forEach { (n, _) -> StudioTab(n, style == n) { style = if (style == n) null else n } } }
+        Caption("SHAPE")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { StudioTab("Vertical 9:16", aspect == "9:16") { aspect = "9:16" }; StudioTab("Wide 16:9", aspect == "16:9") { aspect = "16:9" } }
+        Button(enabled = picked != null && phase != "running" && prompt.trim().length >= 8, onClick = { generate() }, modifier = Modifier.fillMaxWidth().padding(top = 14.dp).height(54.dp), shape = RoundedCornerShape(16.dp)) {
+            Text(if (phase == "running") "Creating..." else "🎬  Create video  ·  🪙 $cost", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+        }
+        Text("You have 🪙 $coins coins. If a video fails, your coins come back.", color = Color(0xFF8E9BD6), fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+        if (recent.isNotEmpty()) {
+            Caption("RECENT VIDEOS")
+            recent.forEach { j ->
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(14.dp)).background(PANEL).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(j.prompt, color = Color.White, fontSize = 13.sp, maxLines = 2)
+                        Text(when (j.status) { "done" -> "Ready"; "failed" -> "Did not work (coins returned)"; else -> "Still being made" }, color = Color(0xFF8E9BD6), fontSize = 11.sp)
+                    }
+                    if (j.status == "done" && j.url != null) {
+                        TextButton(onClick = { url = j.url; aspect = j.aspect; phase = "done"; prompt = j.prompt }) { Text("Watch") }
+                        TextButton(onClick = { openInEditor(ctx, vm, j.url, true, j.aspect) }) { Text("Edit") }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+    }
+}
+
+@Composable
+private fun ImageTab(vm: AppViewModel, models: List<Ai.Model>) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var prompt by remember { mutableStateOf("") }
+    var photo by remember { mutableStateOf<Attach?>(null) }
+    var modelId by remember { mutableStateOf(AiIntent.model(ctx, "image")) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf<String?>(null) }
+    val picked = models.firstOrNull { it.id == modelId && it.kind == "image" } ?: models.firstOrNull { it.kind == "image" }
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u -> if (u != null) scope.launch { photo = loadAttachment(ctx, u)?.takeIf { !it.isVideo } ?: run { Toast.makeText(ctx, "Choose a photo", Toast.LENGTH_SHORT).show(); null } } }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp)) {
+        Box(Modifier.fillMaxWidth().height(320.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xFF0B0E1C)).border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
+            val u = url
+            when {
+                u != null -> AsyncImage(model = u, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                busy -> Column(horizontalAlignment = Alignment.CenterHorizontally) { CircularProgressIndicator(color = Color(0xFF00E5FF)); Text("Painting...", color = Color.White, modifier = Modifier.padding(top = 10.dp)) }
+                else -> Column(horizontalAlignment = Alignment.CenterHorizontally) { Text("🖼️", fontSize = 44.sp); Text("Your picture shows here", color = Color(0xFF8E9BD6), fontSize = 13.sp) }
+            }
+        }
+        if (url != null) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { openInEditor(ctx, vm, url!!, false, "9:16") }) { Text("✂️ Use in the editor") }
+            OutlinedButton(onClick = { url = null }) { Text("Clear") }
+        }
+        if (error.isNotBlank()) Text(error, color = Color(0xFFFF6B6B), fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+        ModelPicker(models, listOf("image"), "image", picked?.id) { modelId = it }
+        Caption("PHOTO TO CHANGE (OPTIONAL)")
+        AttachRow(photo, "📷 Add a photo to edit", { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, { photo = null })
+        Caption(if (photo != null) "WHAT SHOULD CHANGE?" else "DESCRIBE THE PICTURE")
+        OutlinedTextField(
+            prompt, { prompt = it.take(500) }, placeholder = { Text(if (photo != null) "For example: make it sunset, remove the person on the left" else "For example: a red sports car on a beach at sunrise", color = Color(0xFF6F7BB5)) },
+            minLines = 3, maxLines = 6, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Color.White, focusedContainerColor = PANEL, unfocusedContainerColor = PANEL)
+        )
+        Button(enabled = picked != null && !busy && prompt.trim().length >= 3, onClick = {
+            busy = true; error = ""; url = null
+            scope.launch { val (u, e) = Ai.makeImage(prompt, picked?.id, photo?.frames?.firstOrNull()); busy = false; if (u != null) url = u else error = e ?: "Try again" }
+        }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(52.dp), shape = RoundedCornerShape(16.dp)) {
+            Text(if (busy) "Working..." else (if (photo != null) "🪄  Change my photo" else "🖼️  Make the picture") + (picked?.coins?.takeIf { it > 0 }?.let { "  ·  🪙 $it" } ?: ""), fontWeight = FontWeight.ExtraBold)
+        }
+        Spacer(Modifier.height(20.dp))
+    }
+}
+
+@Composable
+private fun ChatTab(models: List<Ai.Model>, mode: String, hello: String, hint: String) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val msgs = remember(mode) { mutableStateListOf(AiMsg(false, hello)) }
+    var text by remember(mode) { mutableStateOf("") }
+    var busy by remember(mode) { mutableStateOf(false) }
+    var attach by remember(mode) { mutableStateOf<Attach?>(null) }
+    var modelId by remember { mutableStateOf(AiIntent.model(ctx, "chat")) }
+    val picked = models.firstOrNull { it.id == modelId && (it.kind == "vision" || it.kind == "chat") } ?: models.firstOrNull { it.kind == "vision" || it.kind == "chat" }
+    val state = rememberLazyListState()
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u -> if (u != null) scope.launch { attach = loadAttachment(ctx, u) ?: run { Toast.makeText(ctx, "Could not read this file", Toast.LENGTH_SHORT).show(); null } } }
+    LaunchedEffect(msgs.size) { state.animateScrollToItem(msgs.size - 1) }
+    fun send() {
+        val p = text.trim()
+        if (busy || p.isEmpty()) return
+        val frames = attach?.frames ?: emptyList()
+        text = ""; msgs.add(AiMsg(true, (if (attach != null) (if (attach!!.isVideo) "🎞 " else "🖼 ") else "") + p)); busy = true
+        scope.launch {
+            val (t, e) = Ai.ask(mode, p, picked?.id, frames)
             msgs.add(AiMsg(false, t ?: e ?: "Something went wrong."))
             busy = false
         }
     }
-
-    fun openTool(mode: String, title: String, starterPrompt: String, assistantHint: String) {
-        val current = text.trim()
-        if (current.isNotEmpty()) {
-            text = ""
-            val finalPrompt = if (mode == "chat") "$title: $current" else current
-            send(mode, finalPrompt)
-        } else {
-            activeScreen = TwirllyScreen.CHAT
-            msgs.add(AiMsg(false, assistantHint))
-            if (starterPrompt.isNotBlank()) text = starterPrompt
-        }
-    }
-
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(AI_BG_BRUSH)
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .imePadding()
-        ) {
-            // Ambient neon background glow
-            Canvas(Modifier.fillMaxSize()) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0x3300E5FF), Color.Transparent),
-                        center = Offset(size.width * 0.22f, size.height * 0.22f),
-                        radius = size.width * 0.55f
-                    )
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0x33FF2D87), Color.Transparent),
-                        center = Offset(size.width * 0.85f, size.height * 0.26f),
-                        radius = size.width * 0.5f
-                    )
-                )
-            }
-
-            Column(Modifier.fillMaxSize()) {
-                TwirllyTopBar(
-                    isChat = activeScreen == TwirllyScreen.CHAT,
-                    onBackToHub = {
-                        activeScreen = TwirllyScreen.HOME
-                        selectedNav = "Home"
-                    },
-                    onPremiumClick = {
-                        statusBanner = "Twirlly AI Pro unlocks higher daily limits & priority speed."
-                    },
-                    onClose = onClose
-                )
-
-                if (statusBanner != null) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0x337B2FF7))
-                            .border(1.dp, Color(0x6600E5FF), RoundedCornerShape(12.dp))
-                            .clickable { statusBanner = null }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                    ) {
-                        Text(statusBanner ?: "", color = Color(0xFFDCE6FF), fontSize = 12.sp)
-                    }
-                }
-
-                if (activeScreen == TwirllyScreen.HOME) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp)
-                    ) {
-                        TwirllyHeroSection()
-                        Spacer(Modifier.height(10.dp))
-
-                        GlowingPromptBar(
-                            text = text,
-                            onTextChange = { text = it.take(500) },
-                            busy = busy,
-                            onSend = {
-                                val p = text.trim()
-                                if (p.isNotEmpty()) {
-                                    text = ""
-                                    send("chat", p)
-                                }
-                            }
-                        )
-
-                        Spacer(Modifier.height(12.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            ActionChipPill(
-                                label = "Attach",
-                                borderColor = Color(0x559BA6D8),
-                                modifier = Modifier.weight(1f),
-                                icon = { PaperclipIcon(Color(0xFFD0D8FF), Modifier.size(16.dp)) }
-                            ) {
-                                openTool("chat", "Attachment", "", "Describe the clip, script, or file you want help with and send it here!")
-                            }
-                            ActionChipPill(
-                                label = "Image",
-                                borderColor = Color(0x5500E5FF),
-                                modifier = Modifier.weight(1f),
-                                icon = { ImageIcon(Color(0xFFD0F7FF), Modifier.size(16.dp)) }
-                            ) {
-                                openTool("chat", "Image Concept", "Create a visual concept for ", "Tell me what image or thumbnail style you're imagining!")
-                            }
-                            ActionChipPill(
-                                label = "Web Search",
-                                borderColor = Color(0x66FF2D87),
-                                modifier = Modifier.weight(1f),
-                                icon = { GlobeIcon(Color(0xFFF5D8FF), Modifier.size(16.dp)) }
-                            ) {
-                                openTool("chat", "Trend Research", "What are trending ideas for ", "What topic or niche should we explore for fresh content?")
-                            }
-                        }
-
-                        Spacer(Modifier.height(20.dp))
-
-                        // AI Tools Header
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            SparkleIcon(AI_PINK, Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("AI Tools", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            Text(
-                                "See All >",
-                                color = AI_CYAN,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.clickable { activeScreen = TwirllyScreen.CHAT }
-                            )
-                        }
-
-                        Spacer(Modifier.height(12.dp))
-
-                        // AI Tools 2x3 Grid
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            AiToolTile(
-                                title = "AI Image\nGenerator",
-                                borderColors = listOf(Color(0xFF4A6BFF), Color(0xFF8A2BE2)),
-                                bgColors = listOf(Color(0xFF191D4D), Color(0xFF281252)),
-                                modifier = Modifier.weight(1f),
-                                icon = { ImageIcon(Color(0xFFC59BFF), Modifier.size(28.dp)) }
-                            ) {
-                                openTool("chat", "Image Prompt", "Give me 3 eye-catching thumbnail or image ideas for ", "What kind of image or thumbnail concept do you want to create?")
-                            }
-                            AiToolTile(
-                                title = "AI Video\nGenerator",
-                                borderColors = listOf(Color(0xFFFF2D87), Color(0xFF9C27B0)),
-                                bgColors = listOf(Color(0xFF420D3A), Color(0xFF240B36)),
-                                modifier = Modifier.weight(1f),
-                                icon = { VideoPlayIcon(Color(0xFFFF7EB6), Modifier.size(28.dp)) }
-                            ) {
-                                openTool("ideas", "Video Script", "", "Tell me your video topic and I'll outline a hook, scenes, and pacing!")
-                            }
-                            AiToolTile(
-                                title = "AI Story\nWriter",
-                                borderColors = listOf(Color(0xFF00E5FF), Color(0xFF009688)),
-                                bgColors = listOf(Color(0xFF0A324D), Color(0xFF082238)),
-                                modifier = Modifier.weight(1f),
-                                icon = { DocIcon(Color(0xFF2DF5D0), Modifier.size(28.dp)) }
-                            ) {
-                                openTool("chat", "Story Writer", "Write a short engaging story script about ", "What theme or character should your story feature?")
-                            }
-                        }
-
-                        Spacer(Modifier.height(10.dp))
-
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            AiToolTile(
-                                title = "AI Translator",
-                                borderColors = listOf(Color(0xFF00B0FF), Color(0xFF2962FF)),
-                                bgColors = listOf(Color(0xFF0A2E66), Color(0xFF081A47)),
-                                modifier = Modifier.weight(1f),
-                                icon = { TranslateIcon(Color(0xFF42E2FF), Modifier.size(28.dp)) }
-                            ) {
-                                openTool("chat", "Translate", "Translate this into natural Swahili & French: ", "Paste any caption or script and tell me which language you want!")
-                            }
-                            AiToolTile(
-                                title = "AI Smart\nSummary",
-                                borderColors = listOf(Color(0xFFFF9800), Color(0xFFFF5722)),
-                                bgColors = listOf(Color(0xFF4A2506), Color(0xFF2E1405)),
-                                modifier = Modifier.weight(1f),
-                                icon = { BrainIcon(Color(0xFFFFC107), Modifier.size(28.dp)) }
-                            ) {
-                                openTool("chat", "Summarize", "Summarize this in 3 short bullet points: ", "Paste your notes or script and I'll turn it into key takeaways!")
-                            }
-                            AiToolTile(
-                                title = "AI Code\nHelper",
-                                borderColors = listOf(Color(0xFF6C63FF), Color(0xFF3F51B5)),
-                                bgColors = listOf(Color(0xFF26125C), Color(0xFF150B3D)),
-                                modifier = Modifier.weight(1f),
-                                icon = { CodeIcon(Color(0xFF5CE1E6), Modifier.size(28.dp)) }
-                            ) {
-                                openTool("chat", "Code Helper", "Help me write or debug: ", "Share your coding question or snippet and I'll help out!")
-                            }
-                        }
-
-                        Spacer(Modifier.height(16.dp))
-
-                        // Twirlly AI Pro Banner
-                        ProUpgradeBanner {
-                            statusBanner = "Twirlly AI Pro: Unlock longer prompts, faster replies, and unlimited creative ideas!"
-                        }
-
-                        Spacer(Modifier.height(18.dp))
-
-                        // Quick Actions Header
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            RocketIcon(Color(0xFFD5B8FF), Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Quick Actions", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        }
-
-                        Spacer(Modifier.height(12.dp))
-
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            QuickActionTile(
-                                label = "Get Ideas",
-                                borderColor = Color(0xFFCC4DFF),
-                                bgColors = listOf(Color(0xFF3B1254), Color(0xFF220A38)),
-                                modifier = Modifier.weight(1f),
-                                icon = { BulbIcon(Color(0xFFFF88E8), Modifier.size(22.dp)) }
-                            ) {
-                                val p = text.trim()
-                                if (p.isNotEmpty()) {
-                                    text = ""
-                                    send("ideas", p)
-                                } else {
-                                    send("ideas", "Give me 5 fresh short-form video ideas that perform well right now")
-                                }
-                            }
-                            QuickActionTile(
-                                label = "Write Captions",
-                                borderColor = Color(0xFF34D399),
-                                bgColors = listOf(Color(0xFF0E3D2E), Color(0xFF08241C)),
-                                modifier = Modifier.weight(1f),
-                                icon = { PencilIcon(Color(0xFF6EE7B7), Modifier.size(22.dp)) }
-                            ) {
-                                val p = text.trim()
-                                if (p.isNotEmpty()) {
-                                    text = ""
-                                    send("caption", p)
-                                } else {
-                                    activeScreen = TwirllyScreen.CHAT
-                                    msgs.add(AiMsg(false, "Tell me what your video is about and I'll write scroll-stopping captions for you!"))
-                                }
-                            }
-                            QuickActionTile(
-                                label = "Create Content",
-                                borderColor = Color(0xFF38BDF8),
-                                bgColors = listOf(Color(0xFF0C345E), Color(0xFF081F3B)),
-                                modifier = Modifier.weight(1f),
-                                icon = { WandIcon(Color(0xFF67E8F9), Modifier.size(22.dp)) }
-                            ) {
-                                send("chat", "Give me a strong 3-second hook and short script outline for a viral post")
-                            }
-                            QuickActionTile(
-                                label = "Analyze PDF",
-                                borderColor = Color(0xFF818CF8),
-                                bgColors = listOf(Color(0xFF231955), Color(0xFF150E36)),
-                                modifier = Modifier.weight(1f),
-                                icon = { PdfIcon(Color(0xFFC4B5FD), Modifier.size(22.dp)) }
-                            ) {
-                                openTool("chat", "Analyze Text", "Analyze and extract key points from: ", "Paste the text from your document or PDF and I'll analyze it for you!")
-                            }
-                        }
-
-                        Spacer(Modifier.height(16.dp))
-                    }
-                } else {
-                    // Live Chat View connected directly to Ai.ask(...)
-                    Column(Modifier.weight(1f)) {
-                        Row(
-                            modifier = Modifier
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 14.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf("💡 Video ideas" to "ideas", "✍️ Captions" to "caption").forEach { (label, mode) ->
-                                ChatQuickChip(label) {
-                                    if (text.isNotBlank()) {
-                                        val p = text; text = ""; send(mode, p)
-                                    } else {
-                                        msgs.add(
-                                            AiMsg(
-                                                false,
-                                                if (mode == "ideas") "Tell me your topic, then tap Video ideas again."
-                                                else "Tell me what your video is about, then tap Captions again."
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                            ChatQuickChip("🎣 A hook") {
-                                send("chat", "Give me a strong hook for the first 3 seconds of a video")
-                            }
-                            ChatQuickChip("✂️ Editing tips") {
-                                send("chat", "Give me 5 quick editing tips for short videos")
-                            }
-                        }
-
-                        LazyColumn(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 14.dp),
-                            state = listState,
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            contentPadding = PaddingValues(vertical = 10.dp)
-                        ) {
-                            items(msgs) { m ->
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = if (m.mine) Arrangement.End else Arrangement.Start
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .widthIn(max = 305.dp)
-                                            .clip(
-                                                RoundedCornerShape(
-                                                    topStart = 18.dp,
-                                                    topEnd = 18.dp,
-                                                    bottomStart = if (m.mine) 18.dp else 4.dp,
-                                                    bottomEnd = if (m.mine) 4.dp else 18.dp
-                                                )
-                                            )
-                                            .background(
-                                                if (m.mine) Brush.horizontalGradient(listOf(AI_PURPLE, AI_PINK))
-                                                else Brush.horizontalGradient(listOf(Color(0x2BFFFFFF), Color(0x1D7B2FF7)))
-                                            )
-                                            .border(
-                                                1.dp,
-                                                if (m.mine) Color(0x55FFFFFF) else Color(0x3300E5FF),
-                                                RoundedCornerShape(18.dp)
-                                            )
-                                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                                    ) {
-                                        Text(m.text, color = Color.White, fontSize = 15.sp, lineHeight = 21.sp)
-                                    }
-                                }
-                            }
-                            if (busy) {
-                                item {
-                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
-                                        SparkleIcon(AI_CYAN, Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Thinking...", color = Color(0xFFB8C4FF), fontSize = 13.sp)
-                                    }
-                                }
-                            }
-                        }
-
-                        Box(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
-                            GlowingPromptBar(
-                                text = text,
-                                onTextChange = { text = it.take(500) },
-                                busy = busy,
-                                onSend = {
-                                    val p = text.trim()
-                                    if (p.isNotEmpty()) {
-                                        text = ""
-                                        send("chat", p)
-                                    }
-                                }
-                            )
-                        }
-
-                        Text(
-                            "AI can make mistakes. Suggestions only.",
-                            color = Color(0xFF6F7BB5),
-                            fontSize = 10.sp,
-                            modifier = Modifier
-                                .align(Alignment.CenterHorizontally)
-                                .padding(bottom = 4.dp)
-                        )
-                    }
-                }
-
-                TwirllyBottomNav(
-                    selected = if (activeScreen == TwirllyScreen.CHAT) "AI" else selectedNav,
-                    onSelect = { tab ->
-                        selectedNav = tab
-                        when (tab) {
-                            "Home" -> activeScreen = TwirllyScreen.HOME
-                            "Explore" -> {
-                                activeScreen = TwirllyScreen.HOME
-                                statusBanner = "Explore all Twirlly AI Tools & Quick Actions below."
-                            }
-                            "AI" -> activeScreen = if (activeScreen == TwirllyScreen.CHAT) TwirllyScreen.HOME else TwirllyScreen.CHAT
-                            "Library" -> {
-                                activeScreen = TwirllyScreen.CHAT
-                                statusBanner = "Your current Twirlly AI conversation is open."
-                            }
-                            "Profile" -> onClose()
-                        }
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun TwirllyTopBar(
-    isChat: Boolean,
-    onBackToHub: () -> Unit,
-    onPremiumClick: () -> Unit,
-    onClose: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (isChat) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(Color(0x22FFFFFF))
-                    .border(1.dp, Color(0x4400E5FF), RoundedCornerShape(50))
-                    .clickable(onClick = onBackToHub)
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-            ) {
-                Text("← Hub", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            }
-            Spacer(Modifier.width(10.dp))
-        } else {
-            TwirllyLogoMark(Modifier.size(34.dp))
-            Spacer(Modifier.width(10.dp))
-        }
-
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = "Twirlly",
-                fontSize = 22.sp,
-                fontWeight = FontWeight.ExtraBold,
-                style = TextStyle(brush = Brush.horizontalGradient(listOf(AI_CYAN, Color(0xFFE07CFF))))
-            )
-            Text("Create. Edit. Share.", color = Color(0xFF9BA6D8), fontSize = 11.sp)
-        }
-
-        // Premium badge pill
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(Color(0x261E1938))
-                .border(1.dp, AI_GOLD, RoundedCornerShape(50))
-                .clickable(onClick = onPremiumClick)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CrownIcon(AI_GOLD, Modifier.size(14.dp))
-            Spacer(Modifier.width(5.dp))
-            Text("Premium", color = AI_GOLD, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        }
-
-        Spacer(Modifier.width(8.dp))
-
-        // Avatar + Close
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clickable(onClick = onClose),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF1D1642))
-                    .border(1.5.dp, AI_BRAND, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("✕", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            }
-            Box(
-                modifier = Modifier
-                    .size(10.dp)
-                    .align(Alignment.BottomEnd)
-                    .clip(CircleShape)
-                    .background(Color(0xFF22C55E))
-                    .border(1.5.dp, AI_BG_TOP, CircleShape)
-            )
-        }
-    }
-}
-
-@Composable
-private fun TwirllyHeroSection() {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(Modifier.size(width = 145.dp, height = 148.dp), contentAlignment = Alignment.Center) {
-            TwirllyRobotMascot(Modifier.fillMaxSize())
-        }
-        Spacer(Modifier.width(6.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = buildAnnotatedString {
-                    withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.Bold)) { append("Hello ") }
-                    withStyle(SpanStyle(color = AI_CYAN, fontWeight = FontWeight.ExtraBold)) { append("Samuel! 👋") }
-                },
-                fontSize = 21.sp
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = buildAnnotatedString {
-                    withStyle(SpanStyle(color = Color(0xFFE3E8FF))) { append("I'm your ") }
-                    withStyle(SpanStyle(brush = Brush.horizontalGradient(listOf(AI_CYAN, AI_PINK)), fontWeight = FontWeight.Bold)) {
-                        append("Twirlly ")
-                    }
-                    withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.SemiBold)) { append("AI Assistant") }
-                },
-                fontSize = 14.sp
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Ask. Create. Explore.",
-                color = Color(0xFFD0D8FF),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-    }
-}
-
-@Composable
-private fun GlowingPromptBar(
-    text: String,
-    onTextChange: (String) -> Unit,
-    busy: Boolean,
-    onSend: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .clip(RoundedCornerShape(30.dp))
-            .background(Color(0xCC11102B))
-            .border(1.5.dp, AI_BRAND, RoundedCornerShape(30.dp))
-            .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        SparkleIcon(AI_CYAN, Modifier.size(22.dp))
-        Spacer(Modifier.width(12.dp))
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (text.isEmpty()) {
-                Text("Ask me anything...", color = Color(0xFF9EA8D8), fontSize = 15.sp)
-            }
-            BasicTextField(
-                value = text,
-                onValueChange = onTextChange,
-                textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
-                cursorBrush = SolidColor(AI_CYAN),
-                maxLines = 4,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { if (!busy) onSend() }),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(
-                    if (busy) Brush.linearGradient(listOf(Color(0x557B2FF7), Color(0x55FF2D87)))
-                    else Brush.linearGradient(listOf(AI_CYAN, AI_PURPLE, AI_PINK))
-                )
-                .clickable(enabled = !busy) { onSend() },
-            contentAlignment = Alignment.Center
-        ) {
-            SendPlaneIcon(Color.White, Modifier.size(20.dp))
-        }
-    }
-}
-
-@Composable
-private fun ActionChipPill(
-    label: String,
-    borderColor: Color,
-    modifier: Modifier = Modifier,
-    icon: @Composable () -> Unit,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = modifier
-            .height(38.dp)
-            .clip(RoundedCornerShape(50))
-            .background(Color(0x99161433))
-            .border(1.dp, borderColor, RoundedCornerShape(50))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-    ) {
-        icon()
-        Spacer(Modifier.width(6.dp))
-        Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-private fun AiToolTile(
-    title: String,
-    borderColors: List<Color>,
-    bgColors: List<Color>,
-    modifier: Modifier = Modifier,
-    icon: @Composable () -> Unit,
-    onClick: () -> Unit
-) {
-    Column(
-        modifier = modifier
-            .height(106.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(Brush.verticalGradient(bgColors))
-            .border(1.2.dp, Brush.linearGradient(borderColors), RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
-            .padding(10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        icon()
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = title,
-            color = Color.White,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            lineHeight = 14.sp,
-            textAlign = TextAlign.Center,
-            maxLines = 2
-        )
-    }
-}
-
-@Composable
-private fun ProUpgradeBanner(onUpgrade: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(
-                Brush.horizontalGradient(
-                    listOf(Color(0xFF0A2454), Color(0xFF3E1075), Color(0xFF831168))
-                )
-            )
-            .border(1.2.dp, Brush.horizontalGradient(listOf(AI_CYAN, AI_PINK)), RoundedCornerShape(22.dp))
-            .clickable(onClick = onUpgrade)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        CrownIcon(AI_GOLD, Modifier.size(34.dp))
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                buildAnnotatedString {
-                    withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.ExtraBold)) { append("Twirlly ") }
-                    withStyle(SpanStyle(color = AI_GOLD, fontWeight = FontWeight.ExtraBold)) { append("AI Pro") }
-                },
-                fontSize = 16.sp
-            )
-            Text("Unlock more powerful features!", color = Color(0xFFDDE5FF), fontSize = 11.sp)
-        }
-        Spacer(Modifier.width(8.dp))
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(Brush.horizontalGradient(listOf(AI_CYAN, Color(0xFF38F9D7))))
-                .clickable(onClick = onUpgrade)
-                .padding(horizontal = 14.dp, vertical = 8.dp)
-        ) {
-            Text("Upgrade →", color = Color(0xFF071124), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-        }
-    }
-}
-
-@Composable
-private fun QuickActionTile(
-    label: String,
-    borderColor: Color,
-    bgColors: List<Color>,
-    modifier: Modifier = Modifier,
-    icon: @Composable () -> Unit,
-    onClick: () -> Unit
-) {
-    Column(
-        modifier = modifier
-            .height(74.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Brush.verticalGradient(bgColors))
-            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        icon()
-        Spacer(Modifier.height(6.dp))
-        Text(
-            label,
-            color = Color.White,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Medium,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun ChatQuickChip(label: String, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(Color(0x267B2FF7))
-            .border(1.dp, Color(0x5500E5FF), RoundedCornerShape(50))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp)
-    ) {
-        Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-    }
-}
-
-@Composable
-private fun TwirllyBottomNav(selected: String, onSelect: (String) -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(Color(0xEE09081A))
-            .border(0.5.dp, Color(0x337B2FF7))
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceAround,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            NavTabItem("Home", selected == "Home", { HomeIcon(it, Modifier.size(20.dp)) }) { onSelect("Home") }
-            NavTabItem("Explore", selected == "Explore", { CompassIcon(it, Modifier.size(20.dp)) }) { onSelect("Explore") }
-
-            // Center glowing AI sparkle button
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(AI_CYAN, AI_PURPLE, AI_PINK)))
-                    .border(2.dp, Color(0xAAFFFFFF), CircleShape)
-                    .clickable { onSelect("AI") },
-                contentAlignment = Alignment.Center
-            ) {
-                SparkleIcon(Color.White, Modifier.size(24.dp))
-            }
-
-            NavTabItem("Library", selected == "Library", { VideoPlayIcon(it, Modifier.size(20.dp)) }) { onSelect("Library") }
-            NavTabItem("Close", selected == "Profile", { ProfileIcon(it, Modifier.size(20.dp)) }) { onSelect("Profile") }
-        }
-    }
-}
-
-@Composable
-private fun NavTabItem(
-    label: String,
-    active: Boolean,
-    icon: @Composable (Color) -> Unit,
-    onClick: () -> Unit
-) {
-    val tint = if (active) AI_CYAN else Color(0xFF9BA6D8)
-    Column(
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        icon(tint)
-        Spacer(Modifier.height(2.dp))
-        Text(label, color = tint, fontSize = 11.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
-    }
-}
-
-/* -------------------- Custom Vector Icons & Mascot (No extra icon library needed) -------------------- */
-
-@Composable
-private fun TwirllyLogoMark(modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val path = Path().apply {
-            moveTo(w * 0.16f, h * 0.18f)
-            lineTo(w * 0.84f, h * 0.18f)
-            lineTo(w * 0.84f, h * 0.34f)
-            lineTo(w * 0.58f, h * 0.34f)
-            lineTo(w * 0.48f, h * 0.86f)
-            lineTo(w * 0.32f, h * 0.86f)
-            lineTo(w * 0.42f, h * 0.34f)
-            lineTo(w * 0.16f, h * 0.34f)
-            close()
-        }
-        drawPath(path, brush = Brush.linearGradient(listOf(AI_CYAN, Color(0xFF5D5BFF), AI_PINK)))
-    }
-}
-
-@Composable
-private fun TwirllyRobotMascot(modifier: Modifier = Modifier) {
-    val scope = rememberCoroutineScope()
-    val infinite = rememberInfiniteTransition(label = "twirllyRobot")
-
-    val floatProgress by infinite.animateFloat(
-        initialValue = -1f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "floatProgress"
-    )
-    val crownFloat by infinite.animateFloat(
-        initialValue = -1f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "crownFloat"
-    )
-    val blink by infinite.animateFloat(
-        initialValue = 1f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = 3800
-                1f at 0
-                1f at 3300
-                0.12f at 3440
-                1f at 3580
-                1f at 3800
-            },
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "blink"
-    )
-    val glowPulse by infinite.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1300, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "glowPulse"
-    )
-    val armWave by infinite.animateFloat(
-        initialValue = -1f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "armWave"
-    )
-    val tapBounce = remember { Animatable(0f) }
-
-    Canvas(
-        modifier = modifier.clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null
-        ) {
-            scope.launch {
-                tapBounce.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium))
-                tapBounce.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow))
-            }
-        }
-    ) {
-        val w = size.width
-        val h = size.height
-        val bodyOffsetY = (floatProgress * h * 0.025f) - (tapBounce.value * h * 0.075f)
-        val bodyTilt = floatProgress * 2.2f
-        val armAngle = (armWave * 7f) - (tapBounce.value * 20f)
-
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    AI_CYAN.copy(alpha = 0.28f * glowPulse),
-                    AI_PURPLE.copy(alpha = 0.16f * glowPulse),
-                    Color.Transparent
-                ),
-                center = Offset(w * 0.46f, h * 0.54f),
-                radius = w * 0.48f
-            )
-        )
-
-        val starScale = 0.6f + 0.4f * glowPulse
-        drawCircle(
-            color = AI_CYAN.copy(alpha = glowPulse),
-            radius = w * 0.018f * starScale,
-            center = Offset(w * 0.14f, h * 0.16f)
-        )
-        drawCircle(
-            color = AI_PINK.copy(alpha = 1.15f - glowPulse * 0.5f),
-            radius = w * 0.014f * starScale,
-            center = Offset(w * 0.88f, h * 0.46f)
-        )
-
-        translate(top = bodyOffsetY) {
-            translate(top = crownFloat * h * 0.022f) {
-                rotate(degrees = crownFloat * 4f, pivot = Offset(w * 0.78f, h * 0.12f)) {
-                    val crown = Path().apply {
-                        moveTo(w * 0.62f, h * 0.16f)
-                        lineTo(w * 0.66f, h * 0.05f)
-                        lineTo(w * 0.75f, h * 0.11f)
-                        lineTo(w * 0.83f, h * 0.03f)
-                        lineTo(w * 0.88f, h * 0.14f)
-                        lineTo(w * 0.94f, h * 0.07f)
-                        lineTo(w * 0.89f, h * 0.21f)
-                        close()
-                    }
-                    drawPath(
-                        crown,
-                        brush = Brush.linearGradient(listOf(AI_GOLD, AI_PINK)),
-                        style = Stroke(width = 4f, join = StrokeJoin.Round)
-                    )
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.padding(horizontal = 12.dp)) { ModelPicker(models, listOf("vision", "chat"), "chat", picked?.id) { modelId = it } }
+        LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp), state = state, verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 10.dp)) {
+            items(msgs) { m ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.mine) Arrangement.End else Arrangement.Start) {
+                    Text(m.text, color = Color.White, fontSize = 15.sp, modifier = Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(18.dp)).then(if (m.mine) Modifier.background(Color(0xFF7B2FF7)) else Modifier.background(Color(0x26FFFFFF))).padding(horizontal = 14.dp, vertical = 10.dp))
                 }
             }
-
-            rotate(degrees = bodyTilt, pivot = Offset(w * 0.45f, h * 0.55f)) {
-                rotate(degrees = armAngle, pivot = Offset(w * 0.66f, h * 0.75f)) {
-                    drawRoundRect(
-                        brush = Brush.verticalGradient(listOf(Color(0xFFE5ECFF), Color(0xFF9FB4F5))),
-                        topLeft = Offset(w * 0.66f, h * 0.69f),
-                        size = Size(w * 0.22f, h * 0.14f),
-                        cornerRadius = CornerRadius(18f, 18f)
-                    )
-                    drawRoundRect(
-                        color = Color(0xFFE5ECFF),
-                        topLeft = Offset(w * 0.79f, h * 0.59f),
-                        size = Size(w * 0.07f, h * 0.12f),
-                        cornerRadius = CornerRadius(10f, 10f)
-                    )
-                }
-
-                drawRoundRect(
-                    brush = Brush.verticalGradient(listOf(Color(0xFFF5F8FF), Color(0xFFAEC0F5))),
-                    topLeft = Offset(w * 0.25f, h * 0.69f),
-                    size = Size(w * 0.40f, h * 0.27f),
-                    cornerRadius = CornerRadius(26f, 26f)
-                )
-
-                val tPath = Path().apply {
-                    moveTo(w * 0.38f, h * 0.77f)
-                    lineTo(w * 0.52f, h * 0.77f)
-                    moveTo(w * 0.45f, h * 0.77f)
-                    lineTo(w * 0.45f, h * 0.90f)
-                }
-                drawPath(
-                    tPath,
-                    color = AI_CYAN.copy(alpha = 0.35f * glowPulse),
-                    style = Stroke(width = 13f, cap = StrokeCap.Round)
-                )
-                drawPath(tPath, color = AI_CYAN, style = Stroke(width = 7f, cap = StrokeCap.Round))
-
-                drawArc(
-                    brush = Brush.horizontalGradient(listOf(AI_CYAN, AI_PURPLE, AI_PINK)),
-                    startAngle = 190f,
-                    sweepAngle = 160f,
-                    useCenter = false,
-                    topLeft = Offset(w * 0.13f, h * 0.14f),
-                    size = Size(w * 0.64f, h * 0.56f),
-                    style = Stroke(width = 10f, cap = StrokeCap.Round)
-                )
-
-                drawRoundRect(
-                    brush = Brush.verticalGradient(listOf(AI_PURPLE, AI_PINK)),
-                    topLeft = Offset(w * 0.08f, h * 0.33f),
-                    size = Size(w * 0.12f, h * 0.24f),
-                    cornerRadius = CornerRadius(18f, 18f)
-                )
-                drawRoundRect(
-                    color = AI_PINK.copy(alpha = glowPulse),
-                    topLeft = Offset(w * 0.08f, h * 0.33f),
-                    size = Size(w * 0.12f, h * 0.24f),
-                    cornerRadius = CornerRadius(18f, 18f),
-                    style = Stroke(width = 3f)
-                )
-
-                drawRoundRect(
-                    brush = Brush.verticalGradient(listOf(AI_CYAN, AI_PURPLE)),
-                    topLeft = Offset(w * 0.70f, h * 0.33f),
-                    size = Size(w * 0.12f, h * 0.24f),
-                    cornerRadius = CornerRadius(18f, 18f)
-                )
-                drawRoundRect(
-                    color = AI_CYAN.copy(alpha = glowPulse),
-                    topLeft = Offset(w * 0.70f, h * 0.33f),
-                    size = Size(w * 0.12f, h * 0.24f),
-                    cornerRadius = CornerRadius(18f, 18f),
-                    style = Stroke(width = 3f)
-                )
-
-                drawRoundRect(
-                    brush = Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFC8D6FF))),
-                    topLeft = Offset(w * 0.17f, h * 0.21f),
-                    size = Size(w * 0.56f, h * 0.46f),
-                    cornerRadius = CornerRadius(48f, 48f)
-                )
-
-                drawRoundRect(
-                    color = Color(0xFF0A0D29),
-                    topLeft = Offset(w * 0.23f, h * 0.29f),
-                    size = Size(w * 0.44f, h * 0.31f),
-                    cornerRadius = CornerRadius(30f, 30f)
-                )
-
-                val eyeHeight = h * 0.09f * blink
-                val eyeTop = h * 0.36f + (h * 0.045f * (1f - blink))
-                drawArc(
-                    color = AI_CYAN,
-                    startAngle = 195f,
-                    sweepAngle = 150f,
-                    useCenter = false,
-                    topLeft = Offset(w * 0.29f, eyeTop),
-                    size = Size(w * 0.11f, eyeHeight),
-                    style = Stroke(width = 6f, cap = StrokeCap.Round)
-                )
-                drawArc(
-                    color = AI_CYAN,
-                    startAngle = 195f,
-                    sweepAngle = 150f,
-                    useCenter = false,
-                    topLeft = Offset(w * 0.50f, eyeTop),
-                    size = Size(w * 0.11f, eyeHeight),
-                    style = Stroke(width = 6f, cap = StrokeCap.Round)
-                )
-                drawArc(
-                    color = AI_CYAN,
-                    startAngle = 20f,
-                    sweepAngle = 140f,
-                    useCenter = false,
-                    topLeft = Offset(w * 0.38f, h * 0.46f),
-                    size = Size(w * 0.14f, h * 0.08f),
-                    style = Stroke(width = 5f, cap = StrokeCap.Round)
-                )
-            }
+            if (busy) item { Text("Thinking...", color = Color(0xFFB8C4FF), fontSize = 13.sp) }
         }
-    }
-}
-
-@Composable
-private fun SparkleIcon(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width; val h = size.height
-        val path = Path().apply {
-            moveTo(w * 0.5f, 0f)
-            quadraticTo(w * 0.55f, h * 0.45f, w, h * 0.5f)
-            quadraticTo(w * 0.55f, h * 0.55f, w * 0.5f, h)
-            quadraticTo(w * 0.45f, h * 0.55f, 0f, h * 0.5f)
-            quadraticTo(w * 0.45f, h * 0.45f, w * 0.5f, 0f)
-            close()
+        if (attach != null && picked?.kind == "chat") Text("This model cannot look at photos. Choose a model marked 👁.", color = Color(0xFFFFB74D), fontSize = 11.sp, modifier = Modifier.padding(horizontal = 14.dp))
+        Column(Modifier.padding(horizontal = 12.dp)) { AttachRow(attach, "📎 Add a photo or video", { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }, { attach = null }) }
+        Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                text, { text = it.take(500) }, Modifier.weight(1f), placeholder = { Text(hint, color = Color(0xFF8E9BD6)) }, shape = RoundedCornerShape(24.dp), maxLines = 4,
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Color.White)
+            )
+            Button(enabled = text.isNotBlank() && !busy && picked != null, onClick = { send() }, modifier = Modifier.padding(start = 8.dp)) { Text("Send") }
         }
-        drawPath(path, color = color)
-    }
-}
-
-@Composable
-private fun SendPlaneIcon(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width; val h = size.height
-        val p = Path().apply {
-            moveTo(w * 0.1f, h * 0.48f)
-            lineTo(w * 0.9f, h * 0.12f)
-            lineTo(w * 0.64f, h * 0.9f)
-            lineTo(w * 0.46f, h * 0.56f)
-            close()
-        }
-        drawPath(p, color = color, style = Stroke(width = 3.5f, join = StrokeJoin.Round))
-    }
-}
-
-@Composable
-private fun CrownIcon(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width; val h = size.height
-        val p = Path().apply {
-            moveTo(w * 0.12f, h * 0.8f)
-            lineTo(w * 0.08f, h * 0.3f)
-            lineTo(w * 0.32f, h * 0.54f)
-            lineTo(w * 0.5f, h * 0.2f)
-            lineTo(w * 0.68f, h * 0.54f)
-            lineTo(w * 0.92f, h * 0.3f)
-            lineTo(w * 0.88f, h * 0.8f)
-            close()
-        }
-        drawPath(p, color = color)
-    }
-}
-
-@Composable
-private fun PaperclipIcon(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width; val h = size.height
-        val p = Path().apply {
-            moveTo(w * 0.72f, h * 0.34f)
-            lineTo(w * 0.36f, h * 0.70f)
-            cubicTo(w * 0.22f, h * 0.84f, w * 0.08f, h * 0.70f, w * 0.22f, h * 0.56f)
-            lineTo(w * 0.62f, h * 0.16f)
-            cubicTo(w * 0.78f, 0f, w * 0.98f, h * 0.20f, w * 0.82f, h * 0.36f)
-            lineTo(w * 0.44f, h * 0.74f)
-        }
-        drawPath(p, color = color, style = Stroke(width = 3f, cap = StrokeCap.Round))
-    }
-}
-
-@Composable
-private fun ImageIcon(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width; val h = size.height
-        drawRoundRect(color = color, topLeft = Offset(w * 0.1f, h * 0.16f), size = Size(w * 0.8f, h * 0.68f), cornerRadius = CornerRadius(8f, 8f), style = Stroke(width = 3.2f))
-        drawCircle(color = color, radius = w * 0.08f, center = Offset(w * 0.32f, h * 0.36f))
-        val m = Path().apply {
-            moveTo(w * 0.16f, h * 0.76f)
-            lineTo(w * 0.42f, h * 0.50f)
-            lineTo(w * 0.58f, h * 0.64f)
-            lineTo(w * 0.72f, h * 0.48f)
-            lineTo(w * 0.84f, h * 0.76f)
-        }
-        drawPath(m, color = color, style = Stroke(width = 3f, join = StrokeJoin.Round))
-    }
-}
-
-@Composable
-private fun GlobeIcon(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width; val h = size.height
-        drawCircle(color = color, radius = w * 0.40f, style = Stroke(width = 3f))
-        drawOval(color = color, topLeft = Offset(w * 0.30f, h * 0.10f), size = Size(w * 0.40f, h * 0.80f), style = Stroke(width = 2.5f))
-        drawLine(color = color, start = Offset(w * 0.10f, h * 0.5f), end = Offset(w * 0.90f, h * 0.5f), strokeWidth = 2.5f)
-    }
-}
-
-@Composable
-private fun VideoPlayIcon(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width; val h = size.height
-        drawRoundRect(color = color, topLeft = Offset(w * 0.1f, h * 0.18f), size = Size(w * 0.8f, h * 0.64f), cornerRadius = CornerRadius(8f, 8f), style = Stroke(width = 3.2f))
-        val tri = Path().apply {
-            moveTo(w * 0.42f, h * 0.34f)
-            lineTo(w * 0.68f, h * 0.50f)
-            lineTo(w * 0.42f, h * 0.66f)
-            close()
-        }
-        drawPath(tri, color = color)
-    }
-}
-
-@Composable
-private fun DocIcon(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width; val h = size.height
-        drawRoundRect(color = color, topLeft = Offset(w * 0.2f, h * 0.12f), size = Size(w * 0.6f, h * 0.76f), cornerRadius = CornerRadius(8f, 8f), style = Stroke(width = 3.2f))
-        drawLine(color, Offset(w * 0.32f, h * 0.34f), Offset(w * 0.68f, h * 0.34f), strokeWidth = 3f, cap = StrokeCap.Round)
-        drawLine(color, Offset(w * 0.32f, h * 0.50f), Offset(w * 0.68f, h * 0.50f), strokeWidth = 3f, cap = StrokeCap.Round)
-        drawLine(color, Offset(w * 0.32f, h * 0.66f), Offset(w * 0.54f, h * 0.66f), strokeWidth = 3f, cap = StrokeCap.Round)
-    }
-}
-
-@Composable
-private fun TranslateIcon(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width; val h = size.height
-        drawLine(color, Offset(w * 0.15f, h * 0.26f), Offset(w * 0.52f, h * 0.26f), strokeWidth = 3.2f, cap = StrokeCap.Round)
-        drawLine(color, Offset(w * 0.33f, h * 0.14f), Offset(w * 0.33f, h * 0.26f), strokeWidth = 3.2f, cap = StrokeCap.Round)
-        drawLine(color, Offset(w * 0.44f, h * 0.26f), Offset(w * 0.22f, h * 0.60f), strokeWidth = 3f, cap = StrokeCap.Round)
-        drawLine(color, Offset(w * 0.24f, h * 0.38f), Offset(w * 0.46f, h * 0.60f), strokeWidth = 3f, cap = StrokeCap.Round)
-        val a = Path().apply {
-            moveTo(w * 0.54f, h * 0.84f)
-            lineTo(w * 0.70f, h * 0.42f)
-            lineTo(w * 0.86f, h * 0.84f)
-            moveTo(w * 0.60f, h * 0.70f)
-            lineTo(w * 0.80f, h * 0.70f)
-        }
-        drawPath(a, color = color, style = Stroke(width = 3.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    }
-}
-
-@Composable
-private fun BrainIcon(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width; val h = size.height
-        drawCircle(color, radius = w * 0.22f, center = Offset(w * 0.34f, h * 0.44f), style = Stroke(3f))
-        drawCircle(color, radius = w * 0.22f, center = Offset(w * 0.66f, h * 0.44f), style = Stroke(3f))
-        drawCircle(color, radius = w * 0.18f, center = Offset(w * 0.38f, h * 0.64f), style = Stroke(3f))
-        drawCircle(color, radius = w * 0.18f, center = Offset(w * 0.62f, h * 0.64f), style = Stroke(3f))
-        drawLine(color, Offset(w * 0.50f, h * 0.24f), Offset(w * 0.50f, h * 0.80f), strokeWidth = 3f)
-    }
-}
-
-@Composable
-private fun CodeIcon(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width; val h = size.height
-        val p = Path().apply {
-            moveTo(w * 0.34f, h * 0.28f)
-            lineTo(w * 0.12f, h * 0.50f)
-            lineTo(w * 0.34f, h * 0.72f)
-            moveTo(w * 0.66f, h * 0.28f)
-            lineTo(w * 0.88f, h * 0.50f)
-            lineTo(w * 0.66f, h * 0.72f)
-            moveTo(w * 0.56f, h * 0.22f)
-            lineTo(w * 0.44f, h * 0.78f)
-        }
-        drawPath(p, color = color, style = Stroke(width = 3.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    }
-}
-
-@Composable
-private fun RocketIcon(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width; val h = size.height
-        val p = Path().apply {
-            moveTo(w * 0.82f, h * 0.18f)
-            quadraticTo(w * 0.42f, h * 0.22f, w * 0.26f, h * 0.58f)
-            lineTo(w * 0.42f, h * 0.74f)
-            quadraticTo(w * 0.78f, h * 0.58f, w * 0.82f, h * 0.18f)
-            close()
-        }
-        drawPath(p, color = color, style = Stroke(width = 3f, join = StrokeJoin.Round))
-        drawLine(color, Offset(w * 0.24f, h * 0.76f), Offset(w * 0.12f, h * 0.88f), strokeWidth = 3f, cap = StrokeCap.Round)
-    }
-}
-
-@Composable
-private fun BulbIcon(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width; val h = size.height
-        drawCircle(color = color, radius = w * 0.26f, center = Offset(w * 0.5f, h * 0.40f))
-        drawRect(color = color, topLeft = Offset(w * 0.38f, h * 0.68f), size = Size(w * 0.24f, h * 0.16f))
-    }
-}
-
-@Composable
-private fun PencilIcon(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width; val h = size.height
-        val p = Path().apply {
-            moveTo(w * 0.72f, h * 0.14f)
-            lineTo(w * 0.86f, h * 0.28f)
-            lineTo(w * 0.34f, h * 0.80f)
-            lineTo(w * 0.16f, h * 0.84f)
-            lineTo(w * 0.20f, h * 0.66f)
-            close()
-        }
-        drawPath(p, color = color)
-    }
-}
-
-@Composable
-private fun WandIcon(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width; val h = size.height
-        drawLine(color, Offset(w * 0.18f, h * 0.82f), Offset(w * 0.72f, h * 0.28f), strokeWidth = 4.5f, cap = StrokeCap.Round)
-        drawCircle(color, radius = 3.5f, center = Offset(w * 0.78f, h * 0.20f))
-        drawCircle(color, radius = 2.5f, center = Offset(w * 0.54f, h * 0.20f))
-        drawCircle(color, radius = 2.5f, center = Offset(w * 0.82f, h * 0.44f))
-    }
-}
-
-@Composable
-private fun PdfIcon(color: Color, modifier: Modifier = Modifier) {
-    DocIcon(color, modifier)
-}
-
-@Composable
-private fun HomeIcon(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width; val h = size.height
-        val p = Path().apply {
-            moveTo(w * 0.14f, h * 0.48f)
-            lineTo(w * 0.50f, h * 0.14f)
-            lineTo(w * 0.86f, h * 0.48f)
-            lineTo(w * 0.86f, h * 0.86f)
-            lineTo(w * 0.14f, h * 0.86f)
-            close()
-        }
-        drawPath(p, color = color, style = Stroke(width = 3.2f, join = StrokeJoin.Round))
-    }
-}
-
-@Composable
-private fun CompassIcon(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width; val h = size.height
-        drawCircle(color, radius = w * 0.38f, style = Stroke(3f))
-        val needle = Path().apply {
-            moveTo(w * 0.64f, h * 0.36f)
-            lineTo(w * 0.52f, h * 0.56f)
-            lineTo(w * 0.36f, h * 0.64f)
-            lineTo(w * 0.48f, h * 0.44f)
-            close()
-        }
-        drawPath(needle, color = color)
-    }
-}
-
-@Composable
-private fun ProfileIcon(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width; val h = size.height
-        drawCircle(color, radius = w * 0.18f, center = Offset(w * 0.5f, h * 0.32f), style = Stroke(3f))
-        drawArc(color, 180f, 180f, false, Offset(w * 0.2f, h * 0.56f), Size(w * 0.6f, h * 0.45f), style = Stroke(3f, cap = StrokeCap.Round))
     }
 }
