@@ -41,6 +41,7 @@ import org.json.JSONObject
 /** A photo or a video (up to 1 minute) that you publish from the Twali admin page. */
 class RemoteMedia(val id: String, val type: String, val url: String, val title: String, val text: String, val link: String) {
     val isVideo get() = type == "video"
+    val hasMedia get() = url.isNotEmpty()
 }
 
 /**
@@ -63,10 +64,12 @@ object RemoteContent {
         when (val v = o.get(k)) { is JSONObject -> toMap(v); is JSONArray -> null; JSONObject.NULL -> null; else -> v }
     }
 
-    private fun parse(o: Map<*, *>?): RemoteMedia? {
+    private fun parse(o: Map<*, *>?, needMedia: Boolean = true): RemoteMedia? {
         if (o == null || o["active"] == false) return null
-        val url = o["url"] as? String ?: return null
-        if (!url.startsWith("https://")) return null
+        val url = (o["url"] as? String) ?: ""
+        if (url.isNotEmpty() && !url.startsWith("https://")) return null
+        // a notice can be only words; the sleep and break screens need a picture or video
+        if (url.isEmpty() && (needMedia || (((o["title"] as? String) ?: "").isBlank() && ((o["text"] as? String) ?: "").isBlank()))) return null
         val until = (o["until"] as? Number)?.toLong() ?: 0L
         if (until > 0L && until < System.currentTimeMillis()) return null
         return RemoteMedia(
@@ -78,7 +81,7 @@ object RemoteContent {
     private fun apply(m: Map<*, *>?) {
         _sleep.value = parse(m?.get("sleep") as? Map<*, *>)
         _brk.value = parse(m?.get("break") as? Map<*, *>)
-        _notice.value = parse(m?.get("notice") as? Map<*, *>)
+        _notice.value = parse(m?.get("notice") as? Map<*, *>, needMedia = false)
     }
 
     /** Shows what was saved last time right away, so the screens do not wait for the internet. */
@@ -138,7 +141,7 @@ fun NoticeCard(m: RemoteMedia, unread: Boolean, onOpened: () -> Unit) {
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(20.dp))
             .background(if (unread) Color(0x1FFF2D87) else Color(0x14888888))
     ) {
-        RemoteBackground(m, Modifier.fillMaxWidth().height(190.dp), scrim = 0f)
+        if (m.hasMedia) RemoteBackground(m, Modifier.fillMaxWidth().height(190.dp), scrim = 0f)
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (m.title.isNotBlank()) m.title else "From Twirlly", fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
@@ -164,7 +167,10 @@ fun NoticeHost() {
     if (m != null && !hidden && !RemoteContent.seen(ctx, m.id)) {
         Dialog(onDismissRequest = { RemoteContent.markSeen(ctx, m.id); hidden = true }) {
             Column(Modifier.clip(RoundedCornerShape(24.dp)).background(Color(0xFF14141C))) {
-                RemoteBackground(m, Modifier.fillMaxWidth().height(220.dp), scrim = 0f)
+                if (m.hasMedia) RemoteBackground(m, Modifier.fillMaxWidth().height(220.dp), scrim = 0f)
+                else Box(Modifier.fillMaxWidth().height(96.dp).background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color(0xFF7B2FF7), Color(0xFFFF2D87)))), contentAlignment = Alignment.CenterStart) {
+                    Text("What's new", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp, modifier = Modifier.padding(start = 18.dp))
+                }
                 Column(Modifier.padding(18.dp)) {
                     Text(if (m.title.isNotBlank()) m.title else "From Twirlly", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                     if (m.text.isNotBlank()) Text(m.text, color = Color(0xFFD0D0DC), modifier = Modifier.padding(top = 6.dp))
