@@ -304,7 +304,7 @@ private fun HubContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (List<Long
     if (dialog == "verify") VerificationDialog(vm) { dialog = null }
     if (dialog == "qr") MyQrDialog(profile.name) { dialog = null }
     if (dialog == "earn") CreatorEarningsDialog { dialog = null }
-    if (dialog == "ai") AiAssistantDialog { dialog = null }
+    if (dialog == "ai") AiAssistantDialog(vm) { dialog = null }
     if (dialog == "dev") DeveloperScreen { dialog = null }
     open?.let { a -> MiniAppViewer(a, profile.name) { open = null } }
 }

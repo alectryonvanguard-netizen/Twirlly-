@@ -47,6 +47,23 @@ object Verification {
     var provider: VerificationProvider = FirebaseVerification
 }
 
+/** Keeps the local profile's verified badge in sync with the signed-in user's cloud profile. */
+@Composable
+fun VerifiedSync(vm: AppViewModel) {
+    val uid = Cloud.uid()
+    DisposableEffect(uid) {
+        val reg = if (uid == null) null else FirebaseFirestore.getInstance()
+            .collection("users")
+            .document(uid)
+            .addSnapshotListener { snapshot, error ->
+                if (error == null) {
+                    vm.setVerifiedFromCloud(snapshot?.getBoolean("verified") == true)
+                }
+            }
+        onDispose { reg?.remove() }
+    }
+}
+
 /** Request a verified badge, and see what the team decided. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
